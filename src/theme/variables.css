@@ -1,0 +1,190 @@
+:root {
+  color-scheme: dark;
+
+  /* Superficies */
+  --pk-bg: #0b1018;
+  --pk-surface: #131b27;
+  --pk-surface-2: #1a2533;
+  --pk-surface-3: #223044;
+  --pk-line: #29384b;
+
+  /* Texto */
+  --pk-text: #f3f6fa;
+  --pk-dim: #a6b2c2;
+  --pk-faint: #718096;
+
+  /* Acento */
+  --pk-accent: #7aa2ff;
+  --pk-accent-2: #9c7cff;
+  --pk-warn: #f0a13c;
+  --pk-danger: #e5484d;
+  --pk-ok: #35c07f;
+
+  /* Sabores: los mismos colores que usa el juego para los Pokécubos */
+  --pk-picante: #e5484d;
+  --pk-seco: #3b82f6;
+  --pk-dulce: #ec4899;
+  --pk-amargo: #22c55e;
+  --pk-acido: #eab308;
+
+  --pk-radius: 18px;
+
+  /* Ionic */
+  --ion-background-color: var(--pk-bg);
+  --ion-text-color: var(--pk-text);
+  --ion-font-family: 'Nunito Sans', -apple-system, 'Segoe UI', sans-serif;
+  --ion-toolbar-background: var(--pk-bg);
+  --ion-toolbar-border-color: var(--pk-line);
+  --ion-item-background: transparent;
+  --ion-color-primary: var(--pk-accent);
+  --ion-color-primary-contrast: #ffffff;
+  --ion-tab-bar-background: rgba(13, 19, 29, .94);
+  --ion-tab-bar-border-color: var(--pk-line);
+}
+
+body {
+  background: var(--pk-bg);
+  font-family: var(--ion-font-family);
+  letter-spacing: .005em;
+}
+
+ion-content {
+  --background:
+    radial-gradient(circle at 82% -8%, rgba(122, 162, 255, .11), transparent 30%),
+    radial-gradient(circle at -10% 28%, rgba(156, 124, 255, .06), transparent 28%),
+    var(--pk-bg);
+}
+
+ion-title, h1, h2, h3, .name {
+  font-family: 'Outfit', var(--ion-font-family);
+}
+
+ion-title { font-weight: 650; letter-spacing: -.01em; }
+ion-toolbar { --min-height: 54px; }
+
+/* --- Piezas compartidas --- */
+
+.pk-card {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--pk-surface) 94%, white), var(--pk-surface));
+  border: 1px solid var(--pk-line);
+  border-radius: var(--pk-radius);
+  padding: 16px 17px;
+  margin: 0 0 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .13), inset 0 1px rgba(255,255,255,.025);
+}
+
+.pk-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pk-faint);
+  margin: 0 0 8px;
+}
+
+.pk-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+}
+.pk-row + .pk-row {
+  border-top: 1px solid var(--pk-line);
+}
+.pk-row .v {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.pk-row .k {
+  color: var(--pk-dim);
+}
+
+.pk-muted {
+  color: var(--pk-dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Fichas de sabor */
+.pk-seed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--pk-surface-2);
+  border: 1px solid var(--pk-line);
+  white-space: nowrap;
+}
+.pk-seed .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  flex: none;
+}
+.pk-seed.muy {
+  border-color: color-mix(in srgb, var(--c) 55%, transparent);
+  background: color-mix(in srgb, var(--c) 14%, var(--pk-surface-2));
+}
+.pk-seed .n {
+  font-variant-numeric: tabular-nums;
+  color: var(--pk-dim);
+}
+
+.pk-seeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pk-chip {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: color-mix(in srgb, var(--pk-accent) 9%, var(--pk-surface-2));
+  color: var(--pk-dim);
+  border: 1px solid var(--pk-line);
+}
+
+.pk-warn {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: color-mix(in srgb, var(--pk-warn) 11%, var(--pk-surface));
+  border: 1px solid color-mix(in srgb, var(--pk-warn) 35%, transparent);
+  border-radius: 10px;
+  padding: 11px 13px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #f3d3a8;
+}
+
+.pk-empty {
+  text-align: center;
+  color: var(--pk-faint);
+  padding: 56px 24px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.pk-pad {
+  padding: 16px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+h2.pk-h {
+  font-size: 17px;
+  font-weight: 650;
+  margin: 26px 2px 11px;
+  color: var(--pk-text);
+  letter-spacing: -.01em;
+}
