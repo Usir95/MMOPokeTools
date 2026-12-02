@@ -4,7 +4,7 @@ import { IonPage, IonContent, IonIcon, IonModal, IonSpinner } from '@ionic/vue';
 import {
   eggOutline, searchOutline, closeOutline, chevronDownOutline, checkmarkOutline, refreshOutline,
   gitNetworkOutline, fileTrayFullOutline, lockClosedOutline, warningOutline, sparklesOutline,
-  maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline,
+  maleOutline, femaleOutline, maleFemaleOutline, optionsOutline, chevronForwardOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline,
   cloudUploadOutline, trashOutline, lockOpenOutline, bookmarkOutline, saveOutline,
   checkmarkCircleOutline, settingsOutline,
 } from 'ionicons/icons';
@@ -232,12 +232,12 @@ const view = ref<'pasos' | 'arbol' | 'compras'>('pasos');
 const pricesOpen = ref(false);
 
 /** Pestaña de la página; se recuerda entre visitas. */
-type Tab = 'plan' | 'caja' | 'proyectos';
+type Tab = 'plan' | 'cruces' | 'caja' | 'proyectos';
 const TAB_KEY = 'pokeapp.breeding.tab';
 const tab = ref<Tab>((() => {
   try {
     const t = localStorage.getItem(TAB_KEY);
-    return t === 'caja' || t === 'proyectos' ? t : 'plan';
+    return t === 'cruces' || t === 'caja' || t === 'proyectos' ? t : 'plan';
   } catch { return 'plan'; }
 })());
 watch(tab, (t) => { try { localStorage.setItem(TAB_KEY, t); } catch { /* sin almacenamiento */ } });
@@ -405,7 +405,7 @@ function saveProject() {
   projects.value = [p, ...projects.value];
   openProject.value = p.id;
   savedMsg.value = reservedCount ? `Guardado. Sus ${reservedCount} Pokémon de tu caja quedan apartados para él.` : 'Guardado en Proyectos.';
-  window.setTimeout(() => { savedMsg.value = ''; }, 4000);
+  window.setTimeout(() => { savedMsg.value = ''; }, 6000);
 }
 
 function updateProject(id: string, fn: (p: Project) => void) {
@@ -507,6 +507,13 @@ const usedInPlan = computed(() => {
   for (const c of tree.value.crosses) for (const p of c.parents!) stepOf.set(p.id, c.step!);
   return tree.value.owned.map((n) => ({ node: n, step: stepOf.get(n.id) ?? null }));
 });
+/** Cifra corta para las casillas, como en el juego: "$813.5k", "$1.23M". */
+function moneyShort(n: number) {
+  const a = Math.abs(n);
+  if (a >= 1_000_000) return `$${(n / 1_000_000).toLocaleString('es-MX', { maximumFractionDigits: 2 })}M`;
+  if (a >= 10_000) return `$${(n / 1_000).toLocaleString('es-MX', { maximumFractionDigits: 1 })}k`;
+  return money(n);
+}
 const fmtDate = (ts: number | null) => (ts ? new Date(ts).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const groupLabel = { bases: 'Pokémon base', objetos: 'Objetos', guarderia: 'Guardería' } as const;
 const costGroups = computed(() => (['bases', 'objetos', 'guarderia'] as const)
@@ -538,7 +545,11 @@ const priceUnused = (k: keyof Prices) => {
 
         <nav class="tabs" role="tablist" aria-label="Secciones de crianza">
           <button type="button" role="tab" :aria-selected="tab === 'plan'" :class="{ on: tab === 'plan' }" @click="tab = 'plan'">
-            <IonIcon :icon="gitNetworkOutline" /> Planificar
+            <IonIcon :icon="optionsOutline" /> Planificar
+          </button>
+          <button type="button" role="tab" :aria-selected="tab === 'cruces'" :class="{ on: tab === 'cruces' }" @click="tab = 'cruces'">
+            <IonIcon :icon="gitNetworkOutline" /> Plan
+            <em v-if="tree.crosses.length">{{ tree.crosses.length }}</em>
           </button>
           <button type="button" role="tab" :aria-selected="tab === 'caja'" :class="{ on: tab === 'caja' }" @click="tab = 'caja'">
             <IonIcon :icon="fileTrayFullOutline" /> Mi caja
@@ -552,138 +563,145 @@ const priceUnused = (k: keyof Prices) => {
 
         <!-- ================= PLANIFICAR ================= -->
         <template v-if="tab === 'plan'">
-          <div class="layout">
-            <section class="panel">
-              <header class="panel-head">
-                <h2>Objetivo</h2>
-                <button class="ghost" type="button" @click="reset"><IonIcon :icon="refreshOutline" /> Reiniciar</button>
-              </header>
+          <section class="panel goal-h">
+            <header class="panel-head">
+              <h2>Objetivo</h2>
+              <button class="ghost" type="button" @click="reset"><IonIcon :icon="refreshOutline" /> Reiniciar</button>
+            </header>
 
-              <button class="species" type="button" @click="openPicker">
-                <span class="mon">
-                  <img v-if="goal.species && !spriteFailed" :src="sprite(goal.species.id)" alt="" @error="spriteFailed = true" />
-                  <IonIcon v-else :icon="eggOutline" />
-                </span>
-                <span class="species-copy">
-                  <template v-if="goal.species">
-                    <strong>{{ goal.species.name }} <small>#{{ goal.species.id }}</small></strong>
-                    <span>{{ eggGroupText }}</span>
-                    <span>{{ genderText }}</span>
-                  </template>
-                  <template v-else>
-                    <strong>Elige una especie</strong>
-                    <span>Toca para buscarla</span>
-                  </template>
-                </span>
-                <IonIcon class="chev" :icon="chevronDownOutline" />
-              </button>
-              <p v-if="breedNote" class="note" :class="{ bad: breedNote.bad }">
-                <IonIcon :icon="warningOutline" /> {{ breedNote.text }}
-              </p>
-
-              <div class="field-head">
-                <label class="pk-label">IVs perfectos</label>
-                <span class="count">{{ ivCount }}×31</span>
-              </div>
-              <div class="ivs" role="group" aria-label="IVs perfectos">
-                <button
-                  v-for="s in STATS" :key="s.id" type="button"
-                  class="iv" :class="{ on: hasIv(s.id), up: nature?.up === s.id, down: nature?.down === s.id }"
-                  :aria-pressed="hasIv(s.id)" @click="toggleIv(s.id)"
-                >
-                  <small>{{ s.label }}</small>
-                  <strong>{{ hasIv(s.id) ? '31' : '—' }}</strong>
-                  <i v-if="nature?.up === s.id">+</i><i v-else-if="nature?.down === s.id">−</i>
+            <div class="goal-cols">
+              <div class="goal-col">
+                <label class="pk-label">Especie</label>
+                <button class="species" type="button" @click="openPicker">
+                  <span class="mon">
+                    <img v-if="goal.species && !spriteFailed" :src="sprite(goal.species.id)" alt="" @error="spriteFailed = true" />
+                    <IonIcon v-else :icon="eggOutline" />
+                  </span>
+                  <span class="species-copy">
+                    <template v-if="goal.species">
+                      <strong>{{ goal.species.name }} <small>#{{ goal.species.id }}</small></strong>
+                      <span>{{ eggGroupText }}</span>
+                      <span>{{ genderText }}</span>
+                    </template>
+                    <template v-else>
+                      <strong>Elige una especie</strong>
+                      <span>Toca para buscarla</span>
+                    </template>
+                  </span>
+                  <IonIcon class="chev" :icon="chevronDownOutline" />
                 </button>
-              </div>
-              <div class="presets">
-                <button
-                  v-for="p in PRESETS" :key="p.id" type="button"
-                  :class="{ active: activePreset === p.id }" :title="p.hint" @click="applyPreset(p.stats)"
-                >{{ p.label }} <small>{{ p.hint }}</small></button>
-              </div>
 
-              <label class="pk-label top" for="nature">Naturaleza</label>
-              <div class="select-wrap">
-                <select id="nature" v-model="goal.nature">
-                  <option value="">Cualquiera</option>
-                  <option v-for="n in NATURES" :key="n.id" :value="n.id">{{ n.es }} · {{ natureEffect(n) }}</option>
-                </select>
-                <IonIcon :icon="chevronDownOutline" />
-              </div>
-              <p v-if="natureClash" class="note">
-                <IonIcon :icon="warningOutline" />
-                {{ nature!.es }} baja {{ statShort(nature!.down) }}, que pediste en 31.
-              </p>
-
-              <label class="pk-label top">Sexo</label>
-              <div class="seg" role="radiogroup" aria-label="Sexo">
-                <button type="button" :class="{ on: goal.gender === 'any' }" @click="goal.gender = 'any'">Cualquiera</button>
-                <button type="button" :class="{ on: goal.gender === 'm' }" :disabled="!canMale" @click="goal.gender = 'm'">
-                  <IonIcon :icon="maleOutline" /> Macho
-                </button>
-                <button type="button" :class="{ on: goal.gender === 'f' }" :disabled="!canFemale" @click="goal.gender = 'f'">
-                  <IonIcon :icon="femaleOutline" /> Hembra
-                </button>
-              </div>
-
-              <button class="switch" type="button" :aria-pressed="goal.alpha" @click="goal.alpha = !goal.alpha">
-                <span><strong>Alfa</strong><small>Todos los padres tienen que ser alfa</small></span>
-                <i :class="{ active: goal.alpha }"><b /></i>
-              </button>
-            </section>
-
-            <aside class="side">
-              <section class="panel summary">
-                <h2>{{ goal.species?.name ?? 'Pokémon' }} <span>{{ goalTitle }}</span></h2>
-                <p v-if="goal.gender !== 'any' || goal.alpha" class="tags">
-                  <span v-if="goal.gender !== 'any'">{{ goal.gender === 'm' ? '♂ Macho' : '♀ Hembra' }}</span>
-                  <span v-if="goal.alpha"><IonIcon :icon="sparklesOutline" /> Alfa</span>
-                </p>
-
-                <div class="cost-big">
-                  <span>Coste estimado</span>
-                  <strong>{{ money(cost.total) }}</strong>
-                </div>
-                <div class="metrics">
-                  <div><strong>{{ tree.leaves.length }}</strong><span>A conseguir</span></div>
-                  <div><strong>{{ tree.crosses.length }}</strong><span>Cruces</span></div>
-                  <div class="mine"><strong>{{ tree.owned.length }}</strong><span>De tu caja</span></div>
+                <label class="pk-label top" for="nature">Naturaleza</label>
+                <div class="select-wrap">
+                  <select id="nature" v-model="goal.nature">
+                    <option value="">Cualquiera</option>
+                    <option v-for="n in NATURES" :key="n.id" :value="n.id">{{ n.es }} · {{ natureEffect(n) }}</option>
+                  </select>
+                  <IonIcon :icon="chevronDownOutline" />
                 </div>
 
-                <p v-if="tree.owned.length" class="saving">
-                  <IonIcon :icon="checkmarkCircleOutline" /> Tu caja te ahorra <strong>{{ money(plan.baseline.total - cost.total) }}</strong>
-                </p>
-                <p v-for="v in valuableUsed" :key="v.key" class="note bad">
-                  <IonIcon :icon="warningOutline" />
-                  <span>Gasta a <strong>{{ v.name }}</strong> ({{ monTag(v) }}).
-                    <button class="link" type="button" @click="toggleLock(v.key)">No usarlo</button></span>
-                </p>
+                <div class="bottom-block">
+                <label class="pk-label top">Sexo</label>
+                <div class="seg" role="radiogroup" aria-label="Sexo">
+                  <button type="button" :class="{ on: goal.gender === 'any' }" @click="goal.gender = 'any'">Cualquiera</button>
+                  <button type="button" :class="{ on: goal.gender === 'm' }" :disabled="!canMale" @click="goal.gender = 'm'">
+                    <IonIcon :icon="maleOutline" /> Macho
+                  </button>
+                  <button type="button" :class="{ on: goal.gender === 'f' }" :disabled="!canFemale" @click="goal.gender = 'f'">
+                    <IonIcon :icon="femaleOutline" /> Hembra
+                  </button>
+                </div>
+                </div>
+              </div>
 
-                <button v-if="!box" class="hint" type="button" @click="tab = 'caja'">
-                  <IonIcon :icon="cloudUploadOutline" />
-                  <span><strong>Importa tu caja</strong><small>Para usar los Pokémon que ya tienes</small></span>
+              <div class="goal-col">
+                <div class="field-head first">
+                  <label class="pk-label">IVs perfectos</label>
+                  <span class="count">{{ ivCount }}×31</span>
+                </div>
+                <div class="ivs" role="group" aria-label="IVs perfectos">
+                  <button
+                    v-for="s in STATS" :key="s.id" type="button"
+                    class="iv" :class="{ on: hasIv(s.id), up: nature?.up === s.id, down: nature?.down === s.id }"
+                    :aria-pressed="hasIv(s.id)" @click="toggleIv(s.id)"
+                  >
+                    <small>{{ s.label }}</small>
+                    <strong>{{ hasIv(s.id) ? '31' : '—' }}</strong>
+                    <i v-if="nature?.up === s.id">+</i><i v-else-if="nature?.down === s.id">−</i>
+                  </button>
+                </div>
+                <div class="presets">
+                  <button
+                    v-for="p in PRESETS" :key="p.id" type="button"
+                    :class="{ active: activePreset === p.id }" :title="p.hint" @click="applyPreset(p.stats)"
+                  ><strong>{{ p.label }}</strong><small>{{ p.short }}</small></button>
+                </div>
+                <button class="switch bottom-block" type="button" :aria-pressed="goal.alpha" @click="goal.alpha = !goal.alpha">
+                  <span><strong>Alfa</strong><small>Todos los padres tienen que ser alfa</small></span>
+                  <i :class="{ active: goal.alpha }"><b /></i>
                 </button>
-                <p v-else-if="speciesDataState === 'loading'" class="note"><IonSpinner name="dots" /> Buscando compatibles en tu caja…</p>
-                <p v-else-if="speciesDataState === 'error'" class="note bad">
-                  <IonIcon :icon="warningOutline" /> No se pudo consultar PokéAPI.
-                  <button class="link" type="button" @click="speciesDataState = 'idle'; ensureBreedData()">Reintentar</button>
-                </p>
+              </div>
+            </div>
 
-                <button class="primary block" type="button" :disabled="!tree.crosses.length" @click="saveProject">
-                  <IonIcon :icon="saveOutline" /> Guardar proyecto
-                </button>
-                <p v-if="savedMsg" class="saved-msg">
-                  <IonIcon :icon="checkmarkCircleOutline" /> {{ savedMsg }}
-                  <button class="link" type="button" @click="tab = 'proyectos'">Ver</button>
-                </p>
-              </section>
-            </aside>
-          </div>
+            <p v-if="breedNote" class="note" :class="{ bad: breedNote.bad }"><IonIcon :icon="warningOutline" /> {{ breedNote.text }}</p>
+            <p v-if="natureClash" class="note">
+              <IonIcon :icon="warningOutline" /> {{ nature!.es }} baja {{ statShort(nature!.down) }}, que pediste en 31.
+            </p>
+          </section>
 
+          <section class="panel summary result-h">
+            <div class="res-top">
+              <h2>{{ goal.species?.name ?? 'Pokémon' }} <span>{{ goalTitle }}<template v-if="goal.gender !== 'any'"> · {{ goal.gender === 'm' ? '♂' : '♀' }}</template><template v-if="goal.alpha"> · alfa</template></span></h2>
+              <p v-if="tree.owned.length" class="saving">
+                <IonIcon :icon="checkmarkCircleOutline" /> Tu caja te ahorra <strong>{{ money(plan.baseline.total - cost.total) }}</strong>
+              </p>
+            </div>
+
+            <div class="res-row">
+              <div class="cost-big">
+                <span>Coste estimado</span>
+                <strong>{{ money(cost.total) }}</strong>
+              </div>
+              <div class="metric"><strong>{{ tree.leaves.length }}</strong><span>A conseguir</span></div>
+              <div class="metric"><strong>{{ tree.crosses.length }}</strong><span>Cruces</span></div>
+              <div class="metric mine"><strong>{{ tree.owned.length }}</strong><span>De tu caja</span></div>
+              <button
+                class="save-btn" type="button" :class="{ done: !!savedMsg }" :disabled="!tree.crosses.length && !savedMsg"
+                @click="savedMsg ? (tab = 'proyectos') : saveProject()"
+              >
+                <span class="save-ico"><IonIcon :icon="savedMsg ? checkmarkOutline : saveOutline" /></span>
+                <span class="save-copy">
+                  <strong>{{ savedMsg ? 'Guardado' : 'Guardar proyecto' }}</strong>
+                  <small v-if="savedMsg">Ver en Proyectos</small>
+                  <small v-else-if="tree.crosses.length">{{ tree.crosses.length }} cruces<template v-if="tree.owned.length"> · {{ tree.owned.length }} tuyos</template></small>
+                  <small v-else>Nada que criar</small>
+                </span>
+                <IonIcon class="save-go" :icon="chevronForwardOutline" />
+              </button>
+            </div>
+
+            <p v-for="v in valuableUsed" :key="v.key" class="note bad">
+              <IonIcon :icon="warningOutline" />
+              <span>Gasta a <strong>{{ v.name }}</strong> ({{ monTag(v) }}). <button class="link" type="button" @click="toggleLock(v.key)">No usarlo</button></span>
+            </p>
+            <p v-if="!box" class="note">
+              <IonIcon :icon="cloudUploadOutline" />
+              <span>Importa tu caja para aprovechar los Pokémon que ya tienes. <button class="link" type="button" @click="tab = 'caja'">Ir a Mi caja</button></span>
+            </p>
+            <p v-else-if="speciesDataState === 'loading'" class="note"><IonSpinner name="dots" /> Buscando compatibles en tu caja…</p>
+            <p v-else-if="speciesDataState === 'error'" class="note bad">
+              <IonIcon :icon="warningOutline" /> No se pudo consultar PokéAPI.
+              <button class="link" type="button" @click="speciesDataState = 'idle'; ensureBreedData()">Reintentar</button>
+            </p>
+          </section>
+        </template>
+
+        <!-- ================= PLAN ================= -->
+        <template v-else-if="tab === 'cruces'">
           <section class="panel plan">
             <header class="panel-head">
               <h2>Plan</h2>
+              <span class="head-count">{{ goal.species?.name ?? 'Pokémon' }} · {{ goalTitle }} · {{ money(cost.total) }}</span>
               <div class="seg view-seg" role="tablist" aria-label="Vista del plan">
                 <button type="button" role="tab" :aria-selected="view === 'pasos'" :class="{ on: view === 'pasos' }" @click="view = 'pasos'">
                   <IonIcon :icon="listOutline" /> Pasos
@@ -1268,7 +1286,7 @@ html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-to
 .projp .empty-plan { margin: 0; line-height: 1.45; }
 
 .tabs {
-  position: sticky; top: 6px; z-index: 5; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  position: sticky; top: 6px; z-index: 5; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
   margin-bottom: 14px; padding: 4px; border: 1px solid var(--pk-line); border-radius: 15px;
   background: color-mix(in srgb, var(--pk-surface) 92%, transparent); backdrop-filter: blur(12px);
 }
@@ -1311,6 +1329,142 @@ p.saved-msg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; mar
 .prices-sheet .prices { border: 0; padding: 0; background: none; overflow-y: auto; }
 .prices-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; color: var(--pk-faint); font-size: 12px; }
 html.pk-light .shop-top strong { color: #8a5a00; }
+
+/* ---- rejilla pareja del objetivo y el resultado ---- */
+.grid { display: grid; gap: 8px; }
+.grid + .grid { margin-top: 8px; }
+.cell {
+  position: relative; display: flex; min-width: 0; min-height: 64px; border: 1px solid var(--pk-line); border-radius: 13px;
+  color: var(--pk-text); background: var(--pk-surface-2); font: inherit; text-align: left;
+}
+button.cell { cursor: pointer; }
+.g-top { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
+.goal .species { align-items: center; gap: 10px; padding: 7px 10px; }
+.goal .mon { width: 48px; height: 48px; border-radius: 12px; font-size: 22px; }
+.goal .species-copy { gap: 1px; }
+.goal .species-copy strong { overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+.goal .species-copy span { overflow: hidden; font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+.field { flex-direction: column; justify-content: center; gap: 3px; padding: 7px 10px; }
+.field > small { color: var(--pk-faint); font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.field select { width: 100%; padding: 0 22px 0 0; border: 0; outline: 0; appearance: none; color: var(--pk-text); background: transparent; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.field select option { color: #111; }
+.field > .chev { position: absolute; right: 10px; bottom: 13px; pointer-events: none; }
+.mini-seg { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); gap: 3px; }
+.mini-seg button { min-height: 28px; padding: 0 4px; border: 0; border-radius: 8px; color: var(--pk-dim); background: var(--pk-surface); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.mini-seg button.on { color: #2a0a1c; background: #f6a5cc; }
+.mini-seg button:disabled { opacity: .35; cursor: not-allowed; }
+.g-ivs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.goal .iv { flex-direction: column; justify-content: center; gap: 2px; padding: 8px 10px; }
+.g-presets { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.preset { flex-direction: column; justify-content: center; gap: 1px; padding: 8px 10px; }
+.preset strong { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; }
+.preset small { overflow: hidden; color: var(--pk-faint); font-size: 10.5px; white-space: nowrap; text-overflow: ellipsis; }
+.preset.on { border-color: transparent; color: #2a0a1c; background: linear-gradient(135deg, #ffb3d9, #f27fb8); }
+.preset.on small { color: #5a2343; }
+.goal .note, .result .note { margin-top: 8px; }
+.result .head-count { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.g-result { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.stat { flex-direction: column; justify-content: center; gap: 1px; padding: 8px 12px; }
+.stat strong { overflow: hidden; font-size: 20px; line-height: 1.15; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.stat small { color: var(--pk-faint); font-size: 11px; }
+.stat.cost strong { color: var(--pk-gold); }
+.stat.mine, .stat.save-amt { background: color-mix(in srgb, var(--pk-ok) 10%, var(--pk-surface-2)); }
+.stat.save-amt strong { color: var(--pk-ok); }
+.cell.save {
+  align-items: center; justify-content: center; gap: 7px; border-color: transparent; color: #2a0a1c;
+  background: linear-gradient(135deg, #ffb3d9, #f27fb8); font-size: 14px; font-weight: 800;
+}
+.cell.save ion-icon { font-size: 18px; }
+.cell.save:disabled { opacity: .45; cursor: not-allowed; }
+.note.ok { background: color-mix(in srgb, var(--pk-ok) 10%, var(--pk-surface-2)); }
+.note.ok ion-icon { color: var(--pk-ok); }
+html.pk-light .stat.cost strong { color: #8a5a00; }
+@media (max-width: 760px) {
+  .g-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .g-top .species { grid-column: 1 / -1; }
+  .g-ivs, .g-result { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .g-presets .alpha { grid-column: 1 / -1; min-height: 48px; }
+  .preset small { display: none; }
+  .preset.alpha small { display: block; }
+  .stat strong { font-size: 17px; }
+}
+
+.field .sel-value { overflow: hidden; padding-right: 20px; font-size: 14.5px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+.field .sel-overlay { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; cursor: pointer; }
+.field > small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mini-seg { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.mini-seg button ion-icon { font-size: 16px; vertical-align: -3px; }
+.stat strong { font-size: 18px !important; }
+.field:focus-within { border-color: #f27fb8; }
+
+.field > small em { margin-left: 6px; color: var(--pk-dim); font-style: normal; letter-spacing: 0; text-transform: none; }
+.field > small em::before { content: '·'; margin-right: 6px; color: var(--pk-faint); }
+
+.cross-row { align-items: stretch !important; }
+.cross-row .op { align-self: center; }
+
+/* ---- objetivo horizontal: mismas piezas, dos columnas parejas ---- */
+.goal-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.goal-col { display: flex; min-width: 0; flex-direction: column; }
+.goal-col > .pk-label:first-child, .field-head.first { margin-top: 0; }
+.goal-col > .pk-label:first-child { display: block; margin-bottom: 6px; }
+.goal-h .presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.goal-h .presets button { display: flex; flex-direction: column; justify-content: center; min-height: 46px; padding: 4px 8px; border-radius: 12px; line-height: 1.2; }
+.goal-h .presets button strong { font-size: 12.5px; }
+.goal-h .presets button small { margin: 1px 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.goal-h .bottom-block { margin-top: auto; padding-top: 12px; }
+.goal-h .switch.bottom-block { padding-top: 11px; }
+.goal-h .bottom-block > .pk-label.top { margin-top: 0; }
+.goal-h .note { margin-top: 12px; }
+@media (max-width: 760px) {
+  .goal-cols { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .goal-cols .goal-col + .goal-col { margin-top: 18px; }
+}
+
+/* ---- resultado horizontal con las piezas originales ---- */
+.result-h .res-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.result-h .res-top h2 { margin: 0; font-size: 22px; line-height: 1.2; }
+.result-h .res-top h2 span { display: block; color: #ff9fcd; font-size: 15px; }
+.result-h .res-top .saving { margin: 0; }
+.res-row { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) minmax(0, 2.1fr); gap: 8px; margin-top: 12px; }
+.res-row > * { min-height: 68px; margin: 0 !important; }
+.res-row .cost-big { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; padding: 8px 12px; }
+.res-row .cost-big span { order: 2; font-size: 11px; color: var(--pk-faint); }
+.res-row .cost-big strong { font-size: 24px; line-height: 1.05; }
+.res-row .primary { white-space: nowrap; }
+.res-row .metric { display: flex; flex-direction: column; justify-content: center; padding: 8px 12px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface-2); }
+.res-row .metric strong { font-size: 24px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.res-row .metric span { color: var(--pk-faint); font-size: 11px; }
+.res-row .metric.mine { background: color-mix(in srgb, var(--pk-ok) 12%, var(--pk-surface-2)); }
+.res-row .primary { justify-content: center; width: 100%; height: 100%; }
+html.pk-light .result-h .res-top h2 span { color: #c2337b; }
+@media (max-width: 760px) {
+  .res-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .res-row .cost-big, .res-row .primary { grid-column: 1 / -1; }
+  .res-row .primary { min-height: 48px; }
+}
+
+.save-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px 12px 8px 10px;
+  border: 0; border-radius: 14px; color: #2a0a1c; text-align: left; font: inherit; cursor: pointer;
+  background: linear-gradient(135deg, #ffc2e0, #f27fb8);
+  box-shadow: 0 8px 20px color-mix(in srgb, #f27fb8 26%, transparent), inset 0 1px rgba(255,255,255,.45);
+  transition: transform .15s, box-shadow .15s, background .2s;
+}
+.save-btn:hover { transform: translateY(-1px); box-shadow: 0 12px 26px color-mix(in srgb, #f27fb8 34%, transparent), inset 0 1px rgba(255,255,255,.45); }
+.save-btn:active { transform: scale(.98); }
+.save-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+.save-ico { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 12px; background: rgba(255,255,255,.55); font-size: 19px; }
+.save-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.save-copy strong { font-size: 14.5px; font-weight: 800; line-height: 1.15; white-space: nowrap; }
+.save-copy small { overflow: hidden; color: #6b2a4f; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.save-go { flex: none; font-size: 16px; opacity: .55; }
+.save-btn.done { color: #062014; background: linear-gradient(135deg, #a6f0c6, #45c983); box-shadow: 0 8px 20px color-mix(in srgb, #45c983 28%, transparent), inset 0 1px rgba(255,255,255,.4); }
+.save-btn.done .save-copy small { color: #145c36; }
+@media (min-width: 761px) { .save-go { display: none; } }
+@media (max-width: 760px) { .res-row .save-btn { grid-column: 1 / -1; min-height: 56px; } }
+@media (max-width: 420px) { .tabs button em { display: none; } }
 
 /* Modo claro: el rosa claro no se lee sobre fondo blanco. */
 html.pk-light .iv.on strong,

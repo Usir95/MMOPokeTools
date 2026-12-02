@@ -53,11 +53,11 @@ export const EGG_GROUP_ES: Record<string, string> = {
 };
 
 /** Atajos de objetivo. */
-export const PRESETS: { id: string; label: string; hint: string; stats: StatId[] }[] = [
-  { id: 'fisico',   label: 'Físico',   hint: '5×31 sin At. Especial', stats: ['hp', 'atk', 'def', 'spd', 'spe'] },
-  { id: 'especial', label: 'Especial', hint: '5×31 sin Ataque',       stats: ['hp', 'def', 'spa', 'spd', 'spe'] },
-  { id: 'trick',    label: 'Lento',    hint: '5×31 sin Velocidad',    stats: ['hp', 'atk', 'def', 'spa', 'spd'] },
-  { id: 'perfecto', label: 'Perfecto', hint: '6×31',                  stats: ['hp', 'atk', 'def', 'spa', 'spd', 'spe'] },
+export const PRESETS: { id: string; label: string; hint: string; short: string; stats: StatId[] }[] = [
+  { id: 'fisico',   label: 'Físico',   hint: '5×31 sin At. Especial', short: 'sin AtE', stats: ['hp', 'atk', 'def', 'spd', 'spe'] },
+  { id: 'especial', label: 'Especial', hint: '5×31 sin Ataque',       short: 'sin Ata', stats: ['hp', 'def', 'spa', 'spd', 'spe'] },
+  { id: 'trick',    label: 'Lento',    hint: '5×31 sin Velocidad',    short: 'sin Vel', stats: ['hp', 'atk', 'def', 'spa', 'spd'] },
+  { id: 'perfecto', label: 'Perfecto', hint: '6×31',                  short: '6×31',    stats: ['hp', 'atk', 'def', 'spa', 'spd', 'spe'] },
 ];
 
 /**

@@ -180,4 +180,7 @@ const fmt = (ts: number) => new Date(ts).toLocaleDateString('es-MX', { day: 'num
   .cross-row .op:last-of-type { grid-column: 1 / -1; transform: rotate(90deg); height: 16px; }
   .cross-row > :last-child { grid-column: 1 / -1; }
 }
+.cross-row { align-items: stretch !important; }
+.cross-row .op { align-self: center; }
+
 </style>

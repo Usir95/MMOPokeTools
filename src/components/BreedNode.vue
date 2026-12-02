@@ -73,5 +73,8 @@ const sexIcon = computed(() => (props.node.sex === 'f' ? '♀' : props.node.sex 
 .compact { padding: 7px 8px; }
 .compact .pips { margin-top: 5px; }
 .compact .pips span { min-width: 23px; font-size: 8.5px; }
-.compact .held { margin-top: 5px; font-size: 10px; }
+.compact .held { margin-top: auto; font-size: 10px; }
+.bn { display: flex; flex-direction: column; }
+.held { margin-top: auto; padding-top: 7px; }
+.compact .held { padding-top: 5px; }
 </style>
