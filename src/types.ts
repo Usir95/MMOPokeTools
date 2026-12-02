@@ -22,6 +22,14 @@ export interface Berry {
   yieldMin: number;
   yieldMax: number;
   effect: string;
+  /** Tipo de planta. Sin valor = baya normal de semillas de sabor. */
+  kind?: 'baya' | 'flor';
+  /** Rendimiento confirmado. false = yieldMin/yieldMax no se muestran. */
+  yieldKnown?: boolean;
+  /** Botín extra que puede salir al cosechar. */
+  bonus?: string;
+  /** Cómo se siembra cuando no es con semillas de sabor. */
+  sowing?: string;
 }
 
 /** Una semilla concreta que se planta. */
