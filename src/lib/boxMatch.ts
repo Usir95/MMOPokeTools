@@ -31,6 +31,8 @@ export interface Guard {
   locked: Set<string>;
   /** Permitidos a mano aunque una regla los proteja. */
   allowed: Set<string>;
+  /** Comprometidos en un proyecto sin terminar: clave → proyecto. */
+  reserved?: Map<string, string>;
 }
 
 export const DEFAULT_RULES: GuardRules = { team: true, minPerfect: 5, shiny: true, alpha: true, noWaste: true };
@@ -40,6 +42,8 @@ export const defaultGuard = (): Guard => ({ rules: { ...DEFAULT_RULES }, locked:
 export function protectedReason(m: BoxMon, alphaGoal: boolean, guard: Guard = defaultGuard()): string | null {
   if (m.ivsHidden) return 'IVs ocultos';
   if (guard.locked.has(m.key)) return 'Bloqueado por ti';
+  const project = guard.reserved?.get(m.key);
+  if (project) return `Reservado: ${project}`;
   if (guard.allowed.has(m.key)) return null;
   const r = guard.rules;
   if (r.team && m.area !== 'pc') return m.where;

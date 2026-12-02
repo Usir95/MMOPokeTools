@@ -4,7 +4,7 @@ import { IonPage, IonContent, IonIcon, IonModal, IonSpinner } from '@ionic/vue';
 import {
   eggOutline, searchOutline, closeOutline, chevronDownOutline, checkmarkOutline,
   refreshOutline, gitNetworkOutline, fileTrayFullOutline, lockClosedOutline,
-  warningOutline, sparklesOutline, maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline, cloudUploadOutline, trashOutline, shieldCheckmarkOutline, lockOpenOutline, bookmarkOutline, desktopOutline,
+  warningOutline, sparklesOutline, maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline, cloudUploadOutline, trashOutline, shieldCheckmarkOutline, lockOpenOutline, bookmarkOutline, desktopOutline, saveOutline, checkmarkCircleOutline,
 } from 'ionicons/icons';
 import ModuleHero from '@/components/ModuleHero.vue';
 import BreedNode from '@/components/BreedNode.vue';
@@ -14,6 +14,8 @@ import { bestPlan } from '@/lib/breedingPlan';
 import { readExport, type BoxData } from '@/lib/boxImport';
 import { prepareMatcher, protectedReason, isValuable, DEFAULT_RULES, DITTO_ID, type GuardRules, type Guard } from '@/lib/boxMatch';
 import type { BoxMon } from '@/lib/boxImport';
+import BreedProject from '@/components/BreedProject.vue';
+import { loadProjects, saveProjects, reservations, snapshot, type Project } from '@/lib/breedingProjects';
 import { DEFAULT_PRICES, PRICE_FIELDS, money, type Prices } from '@/lib/breedingCost';
 import {
   STATS, NATURES, NATURE_BY_ID, EGG_GROUP_ES, PRESETS, treeSize, type StatId,
@@ -364,6 +366,70 @@ const plan = computed(() => bestPlan(
 const cost = computed(() => plan.value.cost);
 
 
+
+/* ---- proyectos (paso 6) ----------------------------------------------- */
+
+const projects = ref<Project[]>(loadProjects());
+const projectsSaveFailed = ref(false);
+watch(projects, (list) => { projectsSaveFailed.value = !saveProjects(list); }, { deep: true });
+const openProject = ref<string | null>(null);
+const savedMsg = ref('');
+const activeProjects = computed(() => projects.value.filter((p) => !p.finishedAt).length);
+
+function saveProject() {
+  const crossesCount = plan.value.tree.crosses.length;
+  if (!crossesCount) return;
+  const reservedCount = plan.value.tree.owned.length;
+  const parts = [speciesName.value, `${goal.value.ivs.length}×31`];
+  if (natureName.value) parts.push(natureName.value);
+  if (goal.value.alpha) parts.push('alfa');
+  const p: Project = {
+    id: crypto.randomUUID(),
+    name: parts.join(' '),
+    createdAt: Date.now(),
+    finishedAt: null,
+    speciesId: goal.value.species?.id ?? null,
+    speciesName: speciesName.value,
+    natureName: natureName.value,
+    eggGroups: eggGroupText.value,
+    ivs: [...goal.value.ivs],
+    total: cost.value.total,
+    root: snapshot(plan.value.tree.root),
+    done: [],
+    goal: JSON.parse(JSON.stringify(goal.value)),
+  };
+  projects.value = [p, ...projects.value];
+  openProject.value = p.id;
+  savedMsg.value = `Guardado en Proyectos${reservedCount ? ` · ${reservedCount} de tu caja quedan reservados` : ''}`;
+  window.setTimeout(() => { savedMsg.value = ''; }, 4000);
+}
+
+function updateProject(id: string, fn: (p: Project) => void) {
+  const p = projects.value.find((x) => x.id === id);
+  if (p) fn(p);
+}
+function toggleStep(id: string, step: number) {
+  updateProject(id, (p) => {
+    p.done = p.done.includes(step) ? p.done.filter((s) => s !== step) : [...p.done, step];
+    const total = (function count(n: Project['root']): number {
+      return n.parents ? 1 + count(n.parents[0]) + count(n.parents[1]) : 0;
+    })(p.root);
+    p.finishedAt = p.done.length >= total ? Date.now() : null;
+  });
+}
+const renameProject = (id: string, name: string) => updateProject(id, (p) => { p.name = name; });
+function removeProject(id: string) {
+  projects.value = projects.value.filter((p) => p.id !== id);
+  if (openProject.value === id) openProject.value = null;
+}
+function loadProjectGoal(p: Project) {
+  const g = p.goal as Goal | null;
+  if (g && typeof g === 'object' && Array.isArray(g.ivs)) {
+    goal.value = { ...blank(), ...g };
+    document.querySelector('.layout')?.scrollIntoView({ behavior: 'smooth' });
+  }
+}
+
 /* ---- protegidos (paso 5) ---------------------------------------------- */
 
 const GUARD_KEY = 'pokeapp.breeding.guard';
@@ -388,6 +454,7 @@ const guard = computed<Guard>(() => ({
   rules: guardStore.value.rules,
   locked: new Set(guardStore.value.locked),
   allowed: new Set(guardStore.value.allowed),
+  reserved: reservations(projects.value),
 }));
 const rulesEdited = computed(() => (Object.keys(DEFAULT_RULES) as (keyof GuardRules)[]).some((k) => guardStore.value.rules[k] !== DEFAULT_RULES[k]));
 const resetRules = () => { guardStore.value.rules = { ...DEFAULT_RULES }; };
@@ -450,7 +517,6 @@ const priceUnused = (k: keyof Prices) => {
 };
 
 const nextSteps = [
-  { n: 6, icon: bookmarkOutline, title: 'Proyectos', text: 'Guarda el plan y marca cada cruce hecho.' },
   { n: 7, icon: desktopOutline, title: 'App de PC', text: 'Empaquetar PokeTools como programa de Windows.' },
 ];
 </script>
@@ -631,6 +697,10 @@ const nextSteps = [
             </div>
             <p v-if="sexNote" class="note"><IonIcon :icon="warningOutline" /> {{ sexNote }}</p>
             <p class="fine">Cada objeto se gasta junto con el padre que lo lleva, así que cada uso cuenta como uno. Los precios se calculan en el paso 3.</p>
+            <div class="save-row">
+              <button class="primary" type="button" @click="saveProject"><IonIcon :icon="saveOutline" /> Guardar como proyecto</button>
+              <span v-if="savedMsg" class="saved-msg"><IonIcon :icon="checkmarkCircleOutline" /> {{ savedMsg }}</span>
+            </div>
 
             <ol v-if="view === 'pasos'" class="steps">
               <li v-for="c in tree.crosses" :key="c.id" class="cross" :class="{ final: c.depth === 0 }">
@@ -787,6 +857,9 @@ const nextSteps = [
                 v-if="r.reason === 'IVs ocultos'" class="lock-btn" type="button" disabled title="Sin IVs no se puede usar"
               ><IonIcon :icon="lockClosedOutline" /></button>
               <button
+                v-else-if="r.reason?.startsWith('Reservado')" class="lock-btn" type="button" disabled title="Lo usa un proyecto sin terminar"
+              ><IonIcon :icon="bookmarkOutline" /></button>
+              <button
                 v-else-if="r.reason && r.reason !== 'Bloqueado por ti'" class="lock-btn allow" type="button"
                 :title="`Permitir usar a ${r.mon.name}`" :aria-label="`Permitir ${r.mon.name}`" @click="toggleAllow(r.mon.key)"
               ><IonIcon :icon="lockOpenOutline" /></button>
@@ -841,6 +914,30 @@ const nextSteps = [
               </label>
               <p class="fine">Orientativos: mira el GTL antes de comprar. Se guardan en este dispositivo.</p>
             </div>
+          </div>
+        </section>
+
+        <!-- ===== Proyectos ===== -->
+        <section class="panel projp">
+          <header class="panel-head">
+            <span class="step">6</span>
+            <div><small>Seguimiento</small><h2>Proyectos</h2></div>
+            <span v-if="projects.length" class="proj-count">{{ activeProjects }} en curso · {{ projects.length - activeProjects }} terminados</span>
+          </header>
+          <p v-if="!projects.length" class="empty-plan">
+            <IonIcon :icon="bookmarkOutline" />
+            <span>Guarda un plan con <strong>Guardar como proyecto</strong> y aquí podrás ir marcando cada cruce. Los Pokémon de tu caja que use quedan reservados para que otros planes no los gasten.</span>
+          </p>
+          <p v-if="projectsSaveFailed" class="note bad"><IonIcon :icon="warningOutline" /> No se pudieron guardar los proyectos en este dispositivo.</p>
+          <div class="proj-list">
+            <BreedProject
+              v-for="p in projects" :key="p.id" :project="p" :open="openProject === p.id"
+              @toggle-open="openProject = openProject === p.id ? null : p.id"
+              @toggle-step="(step) => toggleStep(p.id, step)"
+              @rename="(name) => renameProject(p.id, name)"
+              @remove="removeProject(p.id)"
+              @load="loadProjectGoal(p)"
+            />
           </div>
         </section>
       </div>
@@ -1164,6 +1261,18 @@ html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-to
   .mon-row .reason { grid-row: 1; grid-column: 3; }
   .mon-row .lock-btn { grid-row: 1 / 3; grid-column: 4; }
 }
+
+.save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.primary {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 16px; border: 0; border-radius: 12px;
+  color: #2a0a1c; background: linear-gradient(135deg, #ffb3d9, #f27fb8); font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer;
+  box-shadow: 0 8px 20px color-mix(in srgb, #f27fb8 28%, transparent);
+}
+.saved-msg { display: inline-flex; align-items: center; gap: 5px; color: var(--pk-ok); font-size: 12.5px; font-weight: 700; }
+.projp { margin-top: 14px; }
+.proj-count { margin-left: auto; color: var(--pk-faint); font-size: 11.5px; }
+.proj-list { display: grid; gap: 8px; }
+.projp .empty-plan { margin: 0; line-height: 1.45; }
 
 /* Modo claro: el rosa claro no se lee sobre fondo blanco. */
 html.pk-light .iv.on strong,
