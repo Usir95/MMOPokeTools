@@ -6,7 +6,7 @@ defineProps<{
   title: string;
   description: string;
   icon: string;
-  tone: 'blue' | 'purple' | 'green' | 'orange' | 'red';
+  tone: 'blue' | 'purple' | 'green' | 'orange' | 'red' | 'pink';
 }>();
 </script>
 
@@ -45,6 +45,7 @@ defineProps<{
 .module-hero.green { --tone: #43d68a; --tone-light: #82edb3; }
 .module-hero.orange { --tone: #f2a84a; --tone-light: #ffd27e; }
 .module-hero.red { --tone: #f06972; --tone-light: #ff9ca3; }
+.module-hero.pink { --tone: #f27fb8; --tone-light: #ffb3d9; }
 .hero-icon {
   position: relative;
   z-index: 1;

@@ -5,7 +5,7 @@ import { IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel, IonRouterOutlet, I
 import {
   homeOutline, leafOutline, pawOutline, gridOutline, appsOutline,
   peopleOutline, barbellOutline, cashOutline, bookOutline, calculatorOutline,
-  layersOutline, sunnyOutline, moonOutline, chevronForwardOutline,
+  layersOutline, sunnyOutline, moonOutline, chevronForwardOutline, eggOutline,
 } from 'ionicons/icons';
 import { PLANT_BY_ID } from '@/data/plants';
 import { plan } from '@/lib/timer';
@@ -19,6 +19,7 @@ const goHome = () => router.push('/');
 const menuModules = [
   { path: '/pokedex', title: 'Pokédex', description: 'Especies y estadísticas', icon: pawOutline, tone: 'red' },
   { path: '/tipos', title: 'Tipos', description: 'Debilidades y cobertura', icon: gridOutline, tone: 'cyan' },
+  { path: '/crianza', title: 'Crianza', description: 'Planifica IVs y naturaleza', icon: eggOutline, tone: 'pink' },
   { path: '/equipo', title: 'Equipo', description: 'Planifica seis Pokémon', icon: peopleOutline, tone: 'purple' },
   { path: '/evs', title: 'Entrenamiento EV', description: 'Hordas por región', icon: barbellOutline, tone: 'green' },
   { path: '/dinero', title: 'Entrenadores', description: 'Farmeo de Pokéyen', icon: cashOutline, tone: 'gold' },
@@ -221,7 +222,7 @@ ion-tab-button.tab-selected .icon-wrap {
 }
 .more-menu { min-height: 100%; padding: 22px max(16px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); color: var(--pk-text); background: var(--pk-bg); }
 .more-menu header { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:15px }.more-menu header small{color:var(--pk-accent);font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.more-menu header h2{margin:2px 0 0;font-size:23px}.more-menu header>span{padding:5px 9px;border:1px solid var(--pk-line);border-radius:99px;color:var(--pk-dim);background:var(--pk-surface);font-size:9px}
-.module-menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.module-menu-grid>button{--tone:#6da6ff;display:flex;align-items:center;gap:9px;min-width:0;padding:11px;color:var(--pk-text);text-align:left;font:inherit;cursor:pointer;border:1px solid var(--pk-line);border-radius:16px;background:var(--pk-surface)}.module-menu-grid>button.red{--tone:#f06972}.module-menu-grid>button.cyan{--tone:#49b8da}.module-menu-grid>button.purple{--tone:#9b7af0}.module-menu-grid>button.green{--tone:#43d68a}.module-menu-grid>button.gold{--tone:#f2a84a}.module-menu-grid>button.orange{--tone:#ef9343}.menu-icon{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:12px;color:#08111f;background:var(--tone)}.menu-icon ion-icon{font-size:20px}.menu-copy{display:flex;min-width:0;flex:1;flex-direction:column}.menu-copy strong{font-size:12px}.menu-copy small{margin-top:2px;overflow:hidden;color:var(--pk-dim);font-size:8.5px;white-space:nowrap;text-overflow:ellipsis}.menu-arrow{flex:none;color:var(--pk-faint);font-size:14px}
+.module-menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.module-menu-grid>button{--tone:#6da6ff;display:flex;align-items:center;gap:9px;min-width:0;padding:11px;color:var(--pk-text);text-align:left;font:inherit;cursor:pointer;border:1px solid var(--pk-line);border-radius:16px;background:var(--pk-surface)}.module-menu-grid>button.red{--tone:#f06972}.module-menu-grid>button.cyan{--tone:#49b8da}.module-menu-grid>button.purple{--tone:#9b7af0}.module-menu-grid>button.green{--tone:#43d68a}.module-menu-grid>button.gold{--tone:#f2a84a}.module-menu-grid>button.orange{--tone:#ef9343}.module-menu-grid>button.pink{--tone:#f27fb8}.menu-icon{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:12px;color:#08111f;background:var(--tone)}.menu-icon ion-icon{font-size:20px}.menu-copy{display:flex;min-width:0;flex:1;flex-direction:column}.menu-copy strong{font-size:12px}.menu-copy small{margin-top:2px;overflow:hidden;color:var(--pk-dim);font-size:8.5px;white-space:nowrap;text-overflow:ellipsis}.menu-arrow{flex:none;color:var(--pk-faint);font-size:14px}
 .theme-setting{display:flex;align-items:center;gap:11px;width:100%;margin-top:13px;padding:12px;color:var(--pk-text);text-align:left;font:inherit;cursor:pointer;border:1px solid var(--pk-line);border-radius:16px;background:var(--pk-surface)}.theme-setting>span{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:12px;color:#161006;background:linear-gradient(145deg,#ffe28d,#f2a84a)}.theme-setting>div{display:flex;min-width:0;flex:1;flex-direction:column}.theme-setting strong{font-size:12px}.theme-setting small{margin-top:2px;color:var(--pk-dim);font-size:9px}.theme-setting i{display:flex;width:38px;height:22px;padding:3px;border-radius:99px;background:var(--pk-surface-3);transition:background .2s}.theme-setting i b{width:16px;height:16px;border-radius:50%;background:var(--pk-text);transition:transform .2s}.theme-setting i.active{background:var(--pk-accent)}.theme-setting i.active b{transform:translateX(16px)}
 
 @media (min-width: 760px) {

@@ -17,6 +17,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'tipos', component: () => import('@/views/TiposPage.vue') },
       { path: 'evs', component: () => import('@/views/EvTrainingPage.vue') },
       { path: 'dinero', component: () => import('@/views/MoneyTrainersPage.vue') },
+      { path: 'crianza', component: () => import('@/views/CrianzaPage.vue') },
       { path: 'equipo', component: () => import('@/views/TeamPlannerPage.vue') },
     ],
   },

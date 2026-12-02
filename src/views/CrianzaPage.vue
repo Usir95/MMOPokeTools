@@ -1,0 +1,759 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { IonPage, IonContent, IonIcon, IonModal, IonSpinner } from '@ionic/vue';
+import {
+  eggOutline, searchOutline, closeOutline, chevronDownOutline, checkmarkOutline,
+  refreshOutline, gitNetworkOutline, fileTrayFullOutline, lockClosedOutline,
+  warningOutline, sparklesOutline, maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline,
+} from 'ionicons/icons';
+import ModuleHero from '@/components/ModuleHero.vue';
+import BreedNode from '@/components/BreedNode.vue';
+import BreedTree from '@/components/BreedTree.vue';
+import { buildTree, statShort as short } from '@/lib/breedingTree';
+import { computeCost, DEFAULT_PRICES, PRICE_FIELDS, money, type Prices } from '@/lib/breedingCost';
+import {
+  STATS, NATURES, NATURE_BY_ID, EGG_GROUP_ES, PRESETS, treeSize, type StatId,
+} from '@/data/breeding';
+
+/* ---- objetivo guardado ------------------------------------------------ */
+
+interface Species { id: number; name: string; eggGroups: string[]; genderRate: number }
+interface Goal {
+  species: Species | null;
+  ivs: StatId[];
+  nature: string;          // '' = cualquiera
+  gender: 'any' | 'm' | 'f';
+  alpha: boolean;
+}
+
+const KEY = 'pokeapp.breeding.goal';
+const blank = (): Goal => ({ species: null, ivs: ['hp', 'atk', 'def', 'spd', 'spe'], nature: '', gender: 'any', alpha: false });
+
+function loadGoal(): Goal {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || 'null') as Partial<Goal> | null;
+    if (!raw || typeof raw !== 'object') return blank();
+    const ids = STATS.map((s) => s.id);
+    return {
+      ...blank(),
+      ...raw,
+      ivs: Array.isArray(raw.ivs) ? raw.ivs.filter((s): s is StatId => ids.includes(s as StatId)) : blank().ivs,
+      nature: typeof raw.nature === 'string' && (raw.nature === '' || NATURE_BY_ID.has(raw.nature)) ? raw.nature : '',
+    };
+  } catch {
+    return blank();
+  }
+}
+
+const goal = ref<Goal>(loadGoal());
+watch(goal, (g) => {
+  try { localStorage.setItem(KEY, JSON.stringify(g)); } catch { /* sin almacenamiento */ }
+}, { deep: true });
+
+/* ---- IVs y naturaleza ------------------------------------------------- */
+
+const hasIv = (id: StatId) => goal.value.ivs.includes(id);
+function toggleIv(id: StatId) {
+  goal.value.ivs = hasIv(id) ? goal.value.ivs.filter((s) => s !== id) : [...goal.value.ivs, id];
+}
+const activePreset = computed(() => PRESETS.find((p) =>
+  p.stats.length === goal.value.ivs.length && p.stats.every((s) => hasIv(s)))?.id ?? null);
+const applyPreset = (stats: StatId[]) => { goal.value.ivs = [...stats]; };
+const reset = () => { goal.value = { ...blank(), species: goal.value.species }; };
+
+const nature = computed(() => (goal.value.nature ? NATURE_BY_ID.get(goal.value.nature)! : null));
+const statShort = (id: StatId | null) => STATS.find((s) => s.id === id)?.short ?? '';
+const natureEffect = (n: { up: StatId | null; down: StatId | null }) =>
+  n.up ? `+${statShort(n.up)} −${statShort(n.down)}` : 'neutra';
+
+/** Aviso si la naturaleza baja un stat que pediste perfecto. */
+const natureClash = computed(() => !!nature.value?.down && hasIv(nature.value.down));
+
+/* ---- sexo y compatibilidad -------------------------------------------- */
+
+const genderRate = computed(() => goal.value.species?.genderRate ?? 4);
+const canMale = computed(() => genderRate.value >= 0 && genderRate.value < 8);
+const canFemale = computed(() => genderRate.value > 0);
+watch(genderRate, () => {
+  if (goal.value.gender === 'm' && !canMale.value) goal.value.gender = 'any';
+  if (goal.value.gender === 'f' && !canFemale.value) goal.value.gender = 'any';
+});
+
+const genderText = computed(() => {
+  const r = genderRate.value;
+  if (r < 0) return 'Sin género';
+  if (r === 0) return 'Solo macho';
+  if (r === 8) return 'Solo hembra';
+  return `${(8 - r) * 12.5} % ♂ · ${r * 12.5} % ♀`;
+});
+
+const breedNote = computed(() => {
+  const s = goal.value.species;
+  if (!s) return null;
+  if (s.eggGroups.includes('no-eggs')) return { bad: true, text: 'Esta especie no puede criar.' };
+  if (s.eggGroups.includes('ditto')) return { bad: false, text: 'Ditto no es objetivo: es el comodín para criar a los demás.' };
+  if (s.genderRate < 0) return { bad: false, text: 'Sin género: cría con su propia familia o con Ditto.' };
+  if (s.genderRate === 0) return { bad: false, text: 'Solo macho: necesita Ditto como pareja en cada cruce.' };
+  return null;
+});
+
+/* ---- resumen ---------------------------------------------------------- */
+
+const ivCount = computed(() => goal.value.ivs.length);
+const size = computed(() => treeSize(ivCount.value, !!nature.value));
+const goalTitle = computed(() => {
+  const parts: string[] = [];
+  if (ivCount.value) parts.push(`${ivCount.value}×31`);
+  if (nature.value) parts.push(nature.value.es);
+  return parts.join(' · ') || 'Sin requisitos';
+});
+
+/** Filas de la pirámide, de las bases (abajo) al objetivo (arriba). */
+const pyramid = computed(() => {
+  const rows: { n: number; label: string }[] = [];
+  for (let n = size.value.bases; n >= 1; n /= 2) {
+    rows.push({ n, label: n === 1 ? 'Objetivo' : n === size.value.bases ? `${n} bases` : `${n} intermedios` });
+  }
+  return rows.reverse();
+});
+
+/* ---- selector de especie ---------------------------------------------- */
+
+interface DexEntry { id: number; name: string }
+const pickerOpen = ref(false);
+const query = ref('');
+const dex = ref<DexEntry[]>([]);
+const dexState = ref<'idle' | 'loading' | 'error'>('idle');
+const picking = ref<number | null>(null);
+
+const pretty = (v: string) => v.split('-').map((s) => s[0].toUpperCase() + s.slice(1)).join(' ');
+const sprite = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+
+async function loadDex() {
+  if (dex.value.length || dexState.value === 'loading') return;
+  dexState.value = 'loading';
+  try {
+    const res = await fetch('https://pokeapi.co/api/v2/pokemon-species?limit=649');
+    if (!res.ok) throw new Error('dex');
+    const data = await res.json() as { results: { name: string }[] };
+    dex.value = data.results.map((p, i) => ({ id: i + 1, name: p.name }));
+    dexState.value = 'idle';
+  } catch {
+    dexState.value = 'error';
+  }
+}
+
+const results = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  const list = q ? dex.value.filter((p) => p.name.includes(q) || String(p.id) === q) : dex.value;
+  return list.slice(0, 60);
+});
+
+function openPicker() {
+  pickerOpen.value = true;
+  void loadDex();
+}
+
+async function pick(entry: DexEntry) {
+  picking.value = entry.id;
+  try {
+    const res = await fetch(`https://pokeapi.co/api/v2/pokemon-species/${entry.id}`);
+    if (!res.ok) throw new Error('species');
+    const s = await res.json() as {
+      names: { name: string; language: { name: string } }[];
+      egg_groups: { name: string }[];
+      gender_rate: number;
+    };
+    goal.value.species = {
+      id: entry.id,
+      name: s.names.find((n) => n.language.name === 'es')?.name ?? pretty(entry.name),
+      eggGroups: s.egg_groups.map((g) => g.name),
+      genderRate: s.gender_rate,
+    };
+    pickerOpen.value = false;
+    query.value = '';
+  } catch {
+    dexState.value = 'error';
+  } finally {
+    picking.value = null;
+  }
+}
+
+const spriteFailed = ref(false);
+watch(() => goal.value.species?.id, () => { spriteFailed.value = false; });
+
+const eggGroupText = computed(() =>
+  goal.value.species?.eggGroups.map((g) => EGG_GROUP_ES[g] ?? pretty(g)).join(' · ') ?? '');
+
+
+/* ---- árbol de cruces (paso 2) ----------------------------------------- */
+
+/** Hay papeles ♀/♂ si la especie tiene hembras (las solo-hembra cruzan con machos de su grupo). */
+const gendered = computed(() => genderRate.value > 0);
+const tree = computed(() => buildTree({
+  ivs: goal.value.ivs,
+  nature: !!nature.value,
+  sex: gendered.value && goal.value.gender !== 'any' ? goal.value.gender : null,
+  gendered: gendered.value,
+}));
+const view = ref<'pasos' | 'arbol'>('pasos');
+const speciesName = computed(() => goal.value.species?.name ?? 'Pokémon');
+const natureName = computed(() => nature.value?.es ?? '');
+const recioList = computed(() => STATS
+  .filter((s) => tree.value.recios[s.id])
+  .map((s) => ({ ...s, n: tree.value.recios[s.id]! })));
+const recioTotal = computed(() => recioList.value.reduce((n, r) => n + r.n, 0));
+const sexNote = computed(() => {
+  const r = genderRate.value;
+  if (r < 0) return 'Sin sexo: en cada cruce la pareja es Ditto o un Pokémon de su misma familia.';
+  if (r === 0) return 'Solo macho: en cada cruce la pareja tiene que ser Ditto.';
+  if (r === 8) return 'Solo hembra: los padres macho tienen que ser de otra especie de su grupo, también en los pasos intermedios.';
+  return null;
+});
+
+
+/* ---- costes (paso 3) -------------------------------------------------- */
+
+const PRICE_KEY = 'pokeapp.breeding.prices';
+function loadPrices(): Prices {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PRICE_KEY) || 'null') as Partial<Prices> | null;
+    const out = { ...DEFAULT_PRICES };
+    if (raw && typeof raw === 'object') {
+      for (const k of Object.keys(out) as (keyof Prices)[]) {
+        const v = Number(raw[k]);
+        if (Number.isFinite(v) && v >= 0) out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return { ...DEFAULT_PRICES };
+  }
+}
+const prices = ref<Prices>(loadPrices());
+watch(prices, (p) => {
+  try { localStorage.setItem(PRICE_KEY, JSON.stringify(p)); } catch { /* sin almacenamiento */ }
+}, { deep: true });
+const pricesEdited = computed(() => (Object.keys(DEFAULT_PRICES) as (keyof Prices)[]).some((k) => prices.value[k] !== DEFAULT_PRICES[k]));
+const resetPrices = () => { prices.value = { ...DEFAULT_PRICES }; };
+function setPrice(k: keyof Prices, e: Event) {
+  const v = Number((e.target as HTMLInputElement).value.replace(/[^0-9]/g, ''));
+  prices.value[k] = Number.isFinite(v) ? v : 0;
+}
+
+const cost = computed(() => computeCost(tree.value, prices.value, {
+  species: speciesName.value, natureName: natureName.value, genderRate: genderRate.value,
+}));
+const groupLabel = { bases: 'Pokémon base', objetos: 'Objetos', guarderia: 'Guardería' } as const;
+const costGroups = computed(() => (['bases', 'objetos', 'guarderia'] as const)
+  .map((g) => ({ id: g, label: groupLabel[g], total: cost.value.byGroup[g], lines: cost.value.lines.filter((l) => l.group === g) }))
+  .filter((g) => g.lines.length));
+/** Precios que no aplican a esta especie u objetivo, para atenuarlos. */
+const priceUnused = (k: keyof Prices) => {
+  const r = genderRate.value;
+  if (k === 'natureBase' || k === 'piedra') return !nature.value;
+  if (k === 'male31') return !gendered.value;
+  if (k === 'sex11') return r !== 4;
+  if (k === 'sex31') return r !== 2 && r !== 6;
+  if (k === 'sex71') return r !== 1 && r !== 7;
+  return false;
+};
+
+const nextSteps = [
+  { n: 4, icon: fileTrayFullOutline, title: 'Mi caja', text: 'Importa tus Pokémon del juego y aprovecha los que ya tienes.' },
+  { n: 5, icon: lockClosedOutline, title: 'Protegidos', text: 'Tus Pokémon terminados nunca se usan como reproductores.' },
+];
+</script>
+
+<template>
+  <IonPage>
+    <IonContent>
+      <div class="pk-pad">
+        <ModuleHero
+          eyebrow="Árbol de IVs" title="Crianza"
+          description="Define el Pokémon que quieres criar y mira cuánto trabajo lleva."
+          :icon="eggOutline" tone="pink"
+        />
+
+        <div class="layout">
+          <!-- ===== Objetivo ===== -->
+          <section class="panel">
+            <header class="panel-head">
+              <span class="step">1</span>
+              <div><small>Define</small><h2>Objetivo</h2></div>
+              <button class="ghost" type="button" @click="reset"><IonIcon :icon="refreshOutline" /> Reiniciar</button>
+            </header>
+
+            <button class="species" type="button" @click="openPicker">
+              <span class="mon">
+                <img v-if="goal.species && !spriteFailed" :src="sprite(goal.species.id)" alt="" @error="spriteFailed = true" />
+                <IonIcon v-else :icon="eggOutline" />
+              </span>
+              <span class="species-copy">
+                <template v-if="goal.species">
+                  <strong>{{ goal.species.name }} <small>#{{ goal.species.id }}</small></strong>
+                  <span>{{ eggGroupText }}</span>
+                  <span>{{ genderText }}</span>
+                </template>
+                <template v-else>
+                  <strong>Elige una especie</strong>
+                  <span>Grupo huevo y sexo se rellenan solos</span>
+                </template>
+              </span>
+              <IonIcon class="chev" :icon="chevronDownOutline" />
+            </button>
+            <p v-if="breedNote" class="note" :class="{ bad: breedNote.bad }">
+              <IonIcon :icon="warningOutline" /> {{ breedNote.text }}
+            </p>
+
+            <div class="field-head">
+              <label class="pk-label">IVs perfectos</label>
+              <span class="count">{{ ivCount }}×31</span>
+            </div>
+            <div class="ivs" role="group" aria-label="IVs perfectos">
+              <button
+                v-for="s in STATS" :key="s.id" type="button"
+                class="iv" :class="{ on: hasIv(s.id), up: nature?.up === s.id, down: nature?.down === s.id }"
+                :aria-pressed="hasIv(s.id)" @click="toggleIv(s.id)"
+              >
+                <small>{{ s.label }}</small>
+                <strong>{{ hasIv(s.id) ? '31' : '—' }}</strong>
+                <i v-if="nature?.up === s.id">+</i><i v-else-if="nature?.down === s.id">−</i>
+              </button>
+            </div>
+            <div class="presets">
+              <button
+                v-for="p in PRESETS" :key="p.id" type="button"
+                :class="{ active: activePreset === p.id }" :title="p.hint" @click="applyPreset(p.stats)"
+              >{{ p.label }} <small>{{ p.hint }}</small></button>
+            </div>
+
+            <label class="pk-label top" for="nature">Naturaleza</label>
+            <div class="select-wrap">
+              <select id="nature" v-model="goal.nature">
+                <option value="">Cualquiera (sin Piedraeterna)</option>
+                <option v-for="n in NATURES" :key="n.id" :value="n.id">{{ n.es }} · {{ natureEffect(n) }}</option>
+              </select>
+              <IonIcon :icon="chevronDownOutline" />
+            </div>
+            <p v-if="natureClash" class="note">
+              <IonIcon :icon="warningOutline" />
+              {{ nature!.es }} baja {{ statShort(nature!.down) }}, que pediste perfecto. Es válido, pero revisa si lo quieres así.
+            </p>
+
+            <label class="pk-label top">Sexo del resultado</label>
+            <div class="seg" role="radiogroup" aria-label="Sexo">
+              <button type="button" :class="{ on: goal.gender === 'any' }" @click="goal.gender = 'any'">Cualquiera</button>
+              <button type="button" :class="{ on: goal.gender === 'm' }" :disabled="!canMale" @click="goal.gender = 'm'">
+                <IonIcon :icon="maleOutline" /> Macho
+              </button>
+              <button type="button" :class="{ on: goal.gender === 'f' }" :disabled="!canFemale" @click="goal.gender = 'f'">
+                <IonIcon :icon="femaleOutline" /> Hembra
+              </button>
+            </div>
+
+            <button class="switch" type="button" :aria-pressed="goal.alpha" @click="goal.alpha = !goal.alpha">
+              <span><strong>Alfa</strong><small>Todo el árbol tiene que ser alfa (o Ditto alfa)</small></span>
+              <i :class="{ active: goal.alpha }"><b /></i>
+            </button>
+          </section>
+
+          <!-- ===== Resumen ===== -->
+          <aside class="side">
+            <section class="panel summary">
+              <small class="kicker">Tu objetivo</small>
+              <h2>{{ goal.species?.name ?? 'Pokémon' }} <span>{{ goalTitle }}</span></h2>
+              <p class="tags">
+                <span v-if="goal.gender !== 'any'">{{ goal.gender === 'm' ? '♂ Macho' : '♀ Hembra' }}</span>
+                <span v-if="goal.alpha"><IonIcon :icon="sparklesOutline" /> Alfa</span>
+                <span v-if="nature">Piedraeterna</span>
+              </p>
+
+              <div class="metrics">
+                <div><strong>{{ size.bases }}</strong><span>Pokémon base</span></div>
+                <div><strong>{{ size.breeds }}</strong><span>Cruces</span></div>
+              </div>
+              <div class="cost-big">
+                <span>Coste estimado</span>
+                <strong>{{ money(cost.total) }}</strong>
+              </div>
+
+              <div class="pyramid" aria-hidden="true">
+                <div v-for="row in pyramid" :key="row.n" class="row">
+                  <div class="dots">
+                    <span v-for="i in Math.min(row.n, 16)" :key="i" :class="{ top: row.n === 1 }" />
+                    <em v-if="row.n > 16">+{{ row.n - 16 }}</em>
+                  </div>
+                  <small>{{ row.label }}</small>
+                </div>
+              </div>
+              <p class="fine">Cuenta máxima, sin usar tu caja. En el paso 4 bajará con los Pokémon que ya tengas.</p>
+            </section>
+
+            <section class="panel soon">
+              <small class="kicker">Lo que viene</small>
+              <div v-for="s in nextSteps" :key="s.n" class="soon-item">
+                <span class="soon-icon"><IonIcon :icon="s.icon" /></span>
+                <div><strong>{{ s.title }}</strong><small>{{ s.text }}</small></div>
+                <em>Paso {{ s.n }}</em>
+              </div>
+            </section>
+          </aside>
+        </div>
+
+        <!-- ===== Árbol de cruces ===== -->
+        <section class="panel plan">
+          <header class="panel-head">
+            <span class="step">2</span>
+            <div><small>Plan</small><h2>Árbol de cruces</h2></div>
+            <div class="seg view-seg" role="tablist" aria-label="Vista del plan">
+              <button type="button" role="tab" :aria-selected="view === 'pasos'" :class="{ on: view === 'pasos' }" @click="view = 'pasos'">
+                <IonIcon :icon="listOutline" /> Pasos
+              </button>
+              <button type="button" role="tab" :aria-selected="view === 'arbol'" :class="{ on: view === 'arbol' }" @click="view = 'arbol'">
+                <IonIcon :icon="gitNetworkOutline" /> Árbol
+              </button>
+            </div>
+          </header>
+
+          <div v-if="!tree.crosses.length" class="empty-plan">
+            <IonIcon :icon="eggOutline" />
+            <p v-if="!ivCount && !nature">Sin IVs ni naturaleza que pedir: cualquier {{ speciesName }} sirve.</p>
+            <p v-else>Con un solo requisito no hace falta criar: consigue un {{ speciesName }} que ya lo tenga.</p>
+          </div>
+
+          <template v-else>
+            <div class="totals">
+              <span><strong>{{ tree.leaves.length }}</strong> a conseguir</span>
+              <span><strong>{{ tree.crosses.length }}</strong> cruces</span>
+              <span><strong>{{ recioTotal }}</strong> Recios</span>
+              <span v-if="tree.piedras"><strong>{{ tree.piedras }}</strong> Piedraeterna</span>
+            </div>
+            <div class="items">
+              <span v-for="r in recioList" :key="r.id">{{ r.n }}× {{ r.item }} <small>{{ short(r.id) }}</small></span>
+            </div>
+            <p v-if="sexNote" class="note"><IonIcon :icon="warningOutline" /> {{ sexNote }}</p>
+            <p class="fine">Cada objeto se gasta junto con el padre que lo lleva, así que cada uso cuenta como uno. Los precios se calculan en el paso 3.</p>
+
+            <ol v-if="view === 'pasos'" class="steps">
+              <li v-for="c in tree.crosses" :key="c.id" class="cross" :class="{ final: c.depth === 0 }">
+                <div class="cross-head">
+                  <strong>{{ c.depth === 0 ? 'Cruce final' : `Paso ${c.step}` }}</strong>
+                  <small>{{ c.ivs.length }}×31{{ c.nature ? ` · ${natureName}` : '' }}</small>
+                  <span class="step-cost">{{ money(cost.perStep.get(c.step!) ?? 0) }}</span>
+                </div>
+                <div class="cross-row">
+                  <BreedNode :node="c.parents![0]" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
+                  <span class="op"><IonIcon :icon="addOutline" /></span>
+                  <BreedNode :node="c.parents![1]" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
+                  <span class="op"><IonIcon :icon="arrowForwardOutline" /></span>
+                  <BreedNode :node="c" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" :show-held="false" />
+                </div>
+              </li>
+            </ol>
+
+            <div v-else class="tree-scroll">
+              <BreedTree :node="tree.root" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
+            </div>
+          </template>
+        </section>
+
+        <!-- ===== Lista de compras ===== -->
+        <section v-if="tree.crosses.length" class="panel shop">
+          <header class="panel-head">
+            <span class="step">3</span>
+            <div><small>Costes</small><h2>Lista de compras</h2></div>
+            <strong class="shop-total">{{ money(cost.total) }}</strong>
+          </header>
+          <p v-if="goal.alpha" class="note"><IonIcon :icon="sparklesOutline" /> Con alfa activado, pon en precios lo que cuestan las bases alfa.</p>
+
+          <div class="shop-grid">
+            <div class="shop-list">
+              <div v-for="g in costGroups" :key="g.id" class="shop-group">
+                <div class="shop-group-head"><span>{{ g.label }}</span><span>{{ money(g.total) }}</span></div>
+                <div v-for="l in g.lines" :key="l.key" class="shop-line">
+                  <span class="qty">{{ l.qty }}×</span>
+                  <span class="what"><strong>{{ l.label }}</strong><small>{{ l.detail }} · {{ money(l.unit) }} c/u</small></span>
+                  <span class="sum">{{ money(l.total) }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="prices">
+              <div class="prices-head">
+                <span><IonIcon :icon="pricetagOutline" /> Precios</span>
+                <button v-if="pricesEdited" class="ghost" type="button" @click="resetPrices"><IonIcon :icon="refreshOutline" /> Por defecto</button>
+              </div>
+              <label v-for="f in PRICE_FIELDS" :key="f.key" class="price" :class="{ unused: priceUnused(f.key) }">
+                <span><strong>{{ f.label }}</strong><small>{{ f.hint }}</small></span>
+                <span class="money-in">
+                  <b>$</b>
+                  <input
+                    type="text" inputmode="numeric" :value="prices[f.key].toLocaleString('es-MX')"
+                    :aria-label="f.label" @change="setPrice(f.key, $event)"
+                  />
+                </span>
+              </label>
+              <p class="fine">Orientativos: mira el GTL antes de comprar. Se guardan en este dispositivo.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <IonModal :is-open="pickerOpen" @did-dismiss="pickerOpen = false">
+        <section class="picker">
+          <header>
+            <div><small>Objetivo</small><h3>Elige una especie</h3></div>
+            <button type="button" aria-label="Cerrar" @click="pickerOpen = false"><IonIcon :icon="closeOutline" /></button>
+          </header>
+          <label class="search">
+            <IonIcon :icon="searchOutline" />
+            <input v-model="query" type="search" placeholder="Nombre en inglés o número…" />
+          </label>
+          <div v-if="dexState === 'loading'" class="state"><IonSpinner name="crescent" /> Cargando Pokédex…</div>
+          <div v-else-if="dexState === 'error'" class="state">
+            No se pudo conectar con PokéAPI. <button type="button" @click="dexState = 'idle'; loadDex()">Reintentar</button>
+          </div>
+          <div v-else class="list">
+            <button
+              v-for="p in results" :key="p.id" type="button"
+              :class="{ selected: goal.species?.id === p.id }" :disabled="picking !== null" @click="pick(p)"
+            >
+              <img :src="sprite(p.id)" alt="" loading="lazy" @error="($event.target as HTMLImageElement).style.visibility = 'hidden'" />
+              <span><strong>{{ pretty(p.name) }}</strong><small>#{{ p.id }}</small></span>
+              <IonSpinner v-if="picking === p.id" name="dots" />
+              <IonIcon v-else-if="goal.species?.id === p.id" class="check" :icon="checkmarkOutline" />
+            </button>
+            <p v-if="!results.length" class="state">Sin resultados.</p>
+          </div>
+        </section>
+      </IonModal>
+    </IonContent>
+  </IonPage>
+</template>
+
+<style scoped>
+.layout { display: grid; gap: 14px; }
+@media (min-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+  .side { position: sticky; top: 12px; }
+}
+.side { display: grid; gap: 14px; }
+
+.panel {
+  padding: 16px;
+  border: 1px solid var(--pk-line);
+  border-radius: var(--pk-radius);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--pk-surface) 94%, white), var(--pk-surface));
+  box-shadow: 0 10px 28px rgba(0,0,0,.13), inset 0 1px rgba(255,255,255,.025);
+}
+.panel-head { display: flex; align-items: center; gap: 11px; margin-bottom: 14px; }
+.panel-head small { color: #f27fb8; font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.panel-head h2 { margin: 1px 0 0; font-size: 20px; }
+.step {
+  display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px;
+  color: #2a0a1c; font-weight: 800; background: linear-gradient(145deg, #ffb3d9, #f27fb8);
+}
+.ghost {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: auto; min-height: 36px; padding: 0 11px;
+  border: 1px solid var(--pk-line); border-radius: 11px; color: var(--pk-dim); background: var(--pk-surface-2);
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+
+.species {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; text-align: left; font: inherit;
+  color: var(--pk-text); cursor: pointer; border: 1px solid var(--pk-line); border-radius: 15px; background: var(--pk-surface-2);
+}
+.mon {
+  display: grid; place-items: center; width: 64px; height: 64px; flex: none; border-radius: 16px;
+  color: var(--pk-faint); font-size: 26px;
+  background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.12), transparent 50%), var(--pk-surface-3);
+}
+.mon img { width: 100%; height: 100%; image-rendering: pixelated; }
+.species-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.species-copy strong { font-size: 16px; }
+.species-copy strong small { color: var(--pk-faint); font-size: 11px; font-weight: 600; }
+.species-copy span { color: var(--pk-dim); font-size: 12px; }
+.chev { color: var(--pk-faint); font-size: 18px; }
+
+.note {
+  display: flex; gap: 7px; margin: 9px 0 0; padding: 8px 10px; border-radius: 11px;
+  color: var(--pk-dim); font-size: 12px; line-height: 1.4; background: color-mix(in srgb, var(--pk-warn) 10%, var(--pk-surface-2));
+}
+.note ion-icon { flex: none; margin-top: 1px; color: var(--pk-warn); }
+.note.bad { background: color-mix(in srgb, var(--pk-danger) 12%, var(--pk-surface-2)); }
+.note.bad ion-icon { color: var(--pk-danger); }
+
+.field-head { display: flex; align-items: baseline; justify-content: space-between; margin-top: 18px; }
+.count { color: #f27fb8; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ivs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 6px; }
+.iv {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 62px;
+  padding: 9px 10px; text-align: left; font: inherit; cursor: pointer; color: var(--pk-faint);
+  border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface-2);
+  transition: background .15s, border-color .15s, transform .1s;
+}
+.iv:active { transform: scale(.97); }
+.iv small { font-size: 10.5px; font-weight: 700; }
+.iv strong { font-size: 21px; line-height: 1; font-variant-numeric: tabular-nums; }
+.iv.on { color: var(--pk-text); border-color: color-mix(in srgb, #f27fb8 60%, var(--pk-line)); background: color-mix(in srgb, #f27fb8 16%, var(--pk-surface-2)); }
+.iv.on strong { color: #ff9fcd; }
+.iv i { position: absolute; top: 7px; right: 9px; font-style: normal; font-size: 15px; font-weight: 800; }
+.iv.up i { color: var(--pk-ok); }
+.iv.down i { color: var(--pk-danger); }
+
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.presets button {
+  min-height: 34px; padding: 0 10px; border: 1px solid var(--pk-line); border-radius: 99px;
+  color: var(--pk-dim); background: var(--pk-surface); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.presets button small { margin-left: 3px; color: var(--pk-faint); font-size: 10px; font-weight: 500; }
+.presets button.active { color: #2a0a1c; border-color: transparent; background: #f27fb8; }
+.presets button.active small { color: #5a2343; }
+
+.pk-label.top { display: block; margin-top: 18px; }
+.select-wrap { position: relative; }
+.select-wrap select {
+  width: 100%; min-height: 46px; padding: 0 38px 0 12px; appearance: none; font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--pk-text); border: 1px solid var(--pk-line); border-radius: 12px; background: var(--pk-surface-2);
+}
+.select-wrap ion-icon { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); color: var(--pk-faint); pointer-events: none; }
+
+.seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface-2); }
+.seg button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 38px;
+  border: 0; border-radius: 9px; color: var(--pk-dim); background: transparent; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.seg button.on { color: var(--pk-text); background: var(--pk-surface-3); box-shadow: 0 3px 9px rgba(0,0,0,.18); }
+.seg button:disabled { opacity: .35; cursor: not-allowed; }
+
+.switch {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 14px; padding: 11px 12px; text-align: left;
+  font: inherit; color: var(--pk-text); cursor: pointer; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface-2);
+}
+.switch > span { display: flex; flex: 1; flex-direction: column; }
+.switch strong { font-size: 13px; }
+.switch small { color: var(--pk-faint); font-size: 11px; }
+.switch i { display: flex; width: 40px; height: 23px; padding: 3px; border-radius: 99px; background: var(--pk-surface-3); transition: background .2s; }
+.switch i b { width: 17px; height: 17px; border-radius: 50%; background: var(--pk-text); transition: transform .2s; }
+.switch i.active { background: #f27fb8; }
+.switch i.active b { transform: translateX(17px); }
+
+.kicker { color: #f27fb8; font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.summary h2 { margin: 3px 0 0; font-size: 22px; line-height: 1.2; }
+.summary h2 span { display: block; color: #ff9fcd; font-size: 15px; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 0; min-height: 4px; }
+.tags span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 99px; color: var(--pk-dim); background: var(--pk-surface-2); font-size: 11px; }
+.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.metrics div { display: flex; flex-direction: column; padding: 11px 12px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface-2); }
+.metrics strong { font-size: 26px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.metrics span { color: var(--pk-faint); font-size: 11px; }
+
+.pyramid { display: grid; gap: 7px; margin-top: 16px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 84px; align-items: center; gap: 8px; }
+.dots { display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 3px; }
+.dots span { width: 8px; height: 8px; flex: none; border-radius: 50%; background: color-mix(in srgb, #f27fb8 55%, var(--pk-surface-3)); }
+.dots span.top { width: 16px; height: 16px; background: #f27fb8; box-shadow: 0 0 0 4px color-mix(in srgb, #f27fb8 22%, transparent); }
+.dots em { margin-left: 3px; color: var(--pk-faint); font-size: 10px; font-style: normal; }
+.row small { color: var(--pk-faint); font-size: 10.5px; text-align: right; white-space: nowrap; }
+.fine { margin: 12px 0 0; color: var(--pk-faint); font-size: 11px; line-height: 1.45; }
+
+.soon { display: grid; gap: 8px; }
+.soon-item { display: flex; align-items: center; gap: 10px; padding: 9px; border: 1px dashed var(--pk-line); border-radius: 13px; opacity: .78; }
+.soon-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; color: var(--pk-dim); background: var(--pk-surface-2); }
+.soon-item div { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.soon-item strong { font-size: 12.5px; }
+.soon-item small { color: var(--pk-faint); font-size: 10.5px; line-height: 1.35; }
+.soon-item em { flex: none; color: var(--pk-faint); font-size: 10px; font-style: normal; font-weight: 700; }
+
+.picker { display: flex; height: 100%; flex-direction: column; padding: 18px 16px calc(14px + env(safe-area-inset-bottom)); color: var(--pk-text); background: var(--pk-bg); }
+.picker header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.picker header small { color: #f27fb8; font-size: 9px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+.picker header h3 { margin: 2px 0 0; font-size: 20px; }
+.picker header button { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--pk-line); border-radius: 11px; color: var(--pk-text); background: var(--pk-surface-2); cursor: pointer; }
+.search { display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 0 11px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface); }
+.search ion-icon { color: var(--pk-faint); font-size: 18px; }
+.search input { min-width: 0; height: 44px; flex: 1; border: 0; outline: 0; color: var(--pk-text); background: transparent; font: inherit; font-size: 16px; }
+.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 7px; margin-top: 12px; overflow-y: auto; }
+.list button {
+  display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 4px 9px 4px 4px; text-align: left; font: inherit;
+  color: var(--pk-text); cursor: pointer; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface);
+}
+.list button.selected { border-color: #f27fb8; background: color-mix(in srgb, #f27fb8 12%, var(--pk-surface)); }
+.list img { width: 46px; height: 46px; flex: none; image-rendering: pixelated; }
+.list span { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.list strong { overflow: hidden; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.list small { color: var(--pk-faint); font-size: 10.5px; }
+.check { padding: 3px; border-radius: 50%; color: #2a0a1c; background: #f27fb8; font-size: 14px; }
+.state { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 30px 0; color: var(--pk-dim); font-size: 13px; }
+.state button { padding: 6px 10px; border: 1px solid var(--pk-line); border-radius: 9px; color: var(--pk-text); background: var(--pk-surface-2); font: inherit; cursor: pointer; }
+
+.plan { margin-top: 14px; }
+.view-seg { margin-left: auto; width: 210px; grid-template-columns: 1fr 1fr; }
+.view-seg button { min-height: 34px; }
+.empty-plan { display: flex; align-items: center; gap: 10px; padding: 14px; border: 1px dashed var(--pk-line); border-radius: 13px; color: var(--pk-dim); font-size: 13px; }
+.empty-plan ion-icon { flex: none; color: #f27fb8; font-size: 22px; }
+.empty-plan p { margin: 0; }
+.totals { display: flex; flex-wrap: wrap; gap: 6px; }
+.totals span { padding: 6px 10px; border-radius: 10px; color: var(--pk-dim); background: var(--pk-surface-2); font-size: 12px; }
+.totals strong { color: var(--pk-text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.items { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.items span { padding: 3px 8px; border: 1px solid var(--pk-line); border-radius: 99px; color: var(--pk-dim); font-size: 11px; }
+.items small { color: var(--pk-faint); font-size: 9.5px; }
+.steps { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.cross { padding: 10px; border: 1px solid var(--pk-line); border-radius: 15px; background: var(--pk-surface); }
+.cross.final { border-color: #f27fb8; }
+.cross-head { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 8px; }
+.cross-head strong { font-size: 13px; }
+.cross-head small { color: var(--pk-faint); font-size: 11px; }
+.cross-row { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 6px; }
+.op { display: grid; place-items: center; color: var(--pk-faint); font-size: 16px; }
+@media (max-width: 720px) {
+  .cross-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .cross-row .op:first-of-type { display: none; }
+  .cross-row .op:last-of-type { grid-column: 1 / -1; transform: rotate(90deg); height: 18px; }
+  .cross-row > :last-child { grid-column: 1 / -1; }
+}
+.tree-scroll { max-height: 72vh; margin-top: 14px; padding: 6px 2px 10px; overflow: auto; overscroll-behavior: contain; }
+
+.cost-big { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 11px 12px; border-radius: 13px; background: color-mix(in srgb, var(--pk-gold) 13%, var(--pk-surface-2)); }
+.cost-big span { color: var(--pk-dim); font-size: 12px; }
+.cost-big strong { color: var(--pk-gold); font-size: 22px; font-variant-numeric: tabular-nums; }
+.step-cost { margin-left: auto; color: var(--pk-gold); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.shop { margin-top: 14px; }
+.shop-total { margin-left: auto; color: var(--pk-gold); font-size: 20px; font-variant-numeric: tabular-nums; }
+.shop-grid { display: grid; gap: 14px; }
+@media (min-width: 900px) { .shop-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; } }
+.shop-group + .shop-group { margin-top: 12px; }
+.shop-group-head { display: flex; justify-content: space-between; padding: 0 2px 5px; color: var(--pk-faint); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.shop-line { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--pk-line); border-radius: 11px; background: var(--pk-surface-2); }
+.shop-line + .shop-line { margin-top: 5px; }
+.qty { color: #f27fb8; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.what { display: flex; min-width: 0; flex-direction: column; }
+.what strong { overflow: hidden; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.what small { color: var(--pk-faint); font-size: 10.5px; }
+.sum { font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.prices { padding: 12px; border: 1px solid var(--pk-line); border-radius: 14px; background: var(--pk-surface); }
+.prices-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.prices-head > span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; }
+.prices-head .ghost { min-height: 32px; }
+.price { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.price + .price { border-top: 1px solid var(--pk-line); }
+.price > span:first-child { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.price strong { font-size: 12.5px; }
+.price small { color: var(--pk-faint); font-size: 10.5px; }
+.price.unused { opacity: .45; }
+.money-in { display: flex; align-items: center; gap: 4px; width: 118px; flex: none; padding: 0 9px; border: 1px solid var(--pk-line); border-radius: 10px; background: var(--pk-surface-2); }
+.money-in b { color: var(--pk-faint); font-size: 13px; }
+.money-in input { width: 100%; min-width: 0; height: 40px; border: 0; outline: 0; color: var(--pk-text); background: transparent; font: inherit; font-size: 16px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.money-in:focus-within { border-color: #f27fb8; }
+html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-total { color: #8a5a00; }
+
+/* Modo claro: el rosa claro no se lee sobre fondo blanco. */
+html.pk-light .iv.on strong,
+html.pk-light .summary h2 span,
+html.pk-light .count,
+html.pk-light .kicker,
+html.pk-light .panel-head small,
+html.pk-light .picker header small { color: #c2337b; }
+</style>

@@ -3,7 +3,7 @@ import { IonPage, IonContent, IonIcon } from '@ionic/vue';
 import { useRouter } from 'vue-router';
 import {
   bookOutline, calculatorOutline, leafOutline, layersOutline, cashOutline,
-  arrowForwardOutline, sparklesOutline, pawOutline, compassOutline, gridOutline, barbellOutline, peopleOutline,
+  arrowForwardOutline, sparklesOutline, pawOutline, eggOutline, compassOutline, gridOutline, barbellOutline, peopleOutline,
 } from 'ionicons/icons';
 
 const router = useRouter();
@@ -13,6 +13,11 @@ const modules = [
     path: '/dinero', title: 'Entrenadores con más dinero', eyebrow: 'Farmeo por región',
     description: 'Encuentra las revanchas con mejor recompensa y calcula tus ganancias.',
     icon: cashOutline, color: 'gold',
+  },
+  {
+    path: '/crianza', title: 'Planificador de crianza', eyebrow: 'IVs y naturaleza',
+    description: 'Define tu objetivo y calcula cuántos Pokémon y cruces necesitas.',
+    icon: eggOutline, color: 'pink',
   },
   {
     path: '/equipo', title: 'Planificador de equipo', eyebrow: 'Cobertura y balance',
@@ -159,6 +164,7 @@ const modules = [
 .module-card.lime { --accent: #43d68a; --accent-2: #92edb9; --glow: #43d68a; }
 .module-card.indigo { --accent: #8b78ee; --accent-2: #c0a7ff; --glow: #8b78ee; }
 .module-card.gold { --accent: #f2a84a; --accent-2: #ffd078; --glow: #f2a84a; }
+.module-card.pink { --accent: #f27fb8; --accent-2: #ffb3d9; --glow: #f27fb8; }
 .module-icon { display: grid; place-items: center; width: 52px; height: 52px; flex: none; border-radius: 16px; color: #0b1422; background: linear-gradient(145deg, var(--accent-2), var(--accent)); box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 25%, transparent); }
 .module-icon ion-icon { font-size: 26px; }
 .module-text { display: flex; flex: 1; min-width: 0; flex-direction: column; }
