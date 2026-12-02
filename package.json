@@ -2,14 +2,18 @@
   "name": "pokeapp",
   "version": "0.1.0",
   "private": true,
+  "description": "PokeTools: herramientas para PokeMMO",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "android:sync": "npm run build && cap sync android",
     "android:debug": "npm run android:sync && cd android && gradlew.bat assembleDebug",
-    "android:open": "cap open android"
+    "android:open": "cap open android",
+    "pc:start": "npm run build && electron .",
+    "pc:build": "npm run build && node scripts/build-pc.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.4.2",
@@ -24,7 +28,10 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.4.2",
+    "@electron/packager": "^20.3.1",
     "@vitejs/plugin-vue": "^5.2.1",
+    "electron": "^45.3.4",
+    "resedit": "^3.1.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.7",
     "vue-tsc": "^2.2.0"
