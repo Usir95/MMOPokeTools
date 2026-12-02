@@ -13,17 +13,44 @@ export interface MatchContext {
   nature: number | null;
   alphaGoal: boolean;
   gendered: boolean;
+  guard?: Guard;
 }
 
-/** Protección básica: lo que no se toca nunca en este paso. El paso 5 la hará configurable. */
-export function protectedReason(m: BoxMon, alphaGoal: boolean): string | null {
-  if (m.area !== 'pc') return m.where;
+/** Reglas de protección configurables (paso 5). */
+export interface GuardRules {
+  team: boolean;          // equipo y cajas de combate
+  minPerfect: 4 | 5 | 6 | 7; // desde cuántos 31 se considera terminado (7 = nunca)
+  shiny: boolean;
+  alpha: boolean;         // se ignora si el objetivo es alfa
+  noWaste: boolean;       // no usar Pokémon con más 31 de los que pide el hueco
+}
+
+export interface Guard {
+  rules: GuardRules;
+  /** Bloqueados a mano: nunca se usan. */
+  locked: Set<string>;
+  /** Permitidos a mano aunque una regla los proteja. */
+  allowed: Set<string>;
+}
+
+export const DEFAULT_RULES: GuardRules = { team: true, minPerfect: 5, shiny: true, alpha: true, noWaste: true };
+export const defaultGuard = (): Guard => ({ rules: { ...DEFAULT_RULES }, locked: new Set(), allowed: new Set() });
+
+/** Por qué un Pokémon no se usa, o null si se puede usar. */
+export function protectedReason(m: BoxMon, alphaGoal: boolean, guard: Guard = defaultGuard()): string | null {
   if (m.ivsHidden) return 'IVs ocultos';
-  if (m.perfect.length >= 5) return `Terminado (${m.perfect.length}×31)`;
-  if (m.shiny) return 'Shiny';
-  if (m.alpha && !alphaGoal) return 'Alfa';
+  if (guard.locked.has(m.key)) return 'Bloqueado por ti';
+  if (guard.allowed.has(m.key)) return null;
+  const r = guard.rules;
+  if (r.team && m.area !== 'pc') return m.where;
+  if (m.perfect.length >= r.minPerfect) return `Terminado (${m.perfect.length}×31)`;
+  if (r.shiny && m.shiny) return 'Shiny';
+  if (r.alpha && m.alpha && !alphaGoal) return 'Alfa';
   return null;
 }
+
+/** Pokémon que conviene avisar si un plan los gasta. */
+export const isValuable = (m: BoxMon) => m.perfect.length >= 4 || m.shiny || m.alpha;
 
 const BIT = Object.fromEntries(STATS.map((s, i) => [s.id, 1 << i])) as Record<StatId, number>;
 const mask = (ivs: StatId[]) => ivs.reduce((m, s) => m | BIT[s], 0);
@@ -39,7 +66,7 @@ export function prepareMatcher(box: BoxMon[], ctx: MatchContext) {
   const group = new Set(ctx.groupIds);
   const pool: Cand[] = [];
   for (const mon of box) {
-    if (protectedReason(mon, ctx.alphaGoal)) continue;
+    if (protectedReason(mon, ctx.alphaGoal, ctx.guard)) continue;
     if (ctx.alphaGoal && !mon.alpha) continue;
     const ditto = mon.speciesId === DITTO_ID;
     const inFamily = family.has(mon.speciesId);
@@ -56,7 +83,7 @@ export function prepareMatcher(box: BoxMon[], ctx: MatchContext) {
     if ((c.mask & mask(need.ivs)) !== mask(need.ivs)) return false;
     // No desperdiciar IVs: solo se tolera un 31 de más en los huecos baratos (0–1 IVs).
     const waste = c.n31 - need.ivs.length;
-    if (waste > (need.ivs.length <= 1 ? 1 : 0)) return false;
+    if ((ctx.guard?.rules.noWaste ?? true) && waste > (need.ivs.length <= 1 ? 1 : 0)) return false;
     if (need.nature && c.mon.nature !== ctx.nature) return false;
     if (!ctx.gendered) return c.family || c.ditto;          // sin papeles ♀/♂: su familia o Ditto
     if (need.sex === 'f') return c.family && c.female;      // la madre decide la especie del huevo

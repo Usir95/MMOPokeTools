@@ -4,7 +4,7 @@ import { IonPage, IonContent, IonIcon, IonModal, IonSpinner } from '@ionic/vue';
 import {
   eggOutline, searchOutline, closeOutline, chevronDownOutline, checkmarkOutline,
   refreshOutline, gitNetworkOutline, fileTrayFullOutline, lockClosedOutline,
-  warningOutline, sparklesOutline, maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline, cloudUploadOutline, trashOutline, shieldCheckmarkOutline,
+  warningOutline, sparklesOutline, maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline, cloudUploadOutline, trashOutline, shieldCheckmarkOutline, lockOpenOutline, bookmarkOutline, desktopOutline,
 } from 'ionicons/icons';
 import ModuleHero from '@/components/ModuleHero.vue';
 import BreedNode from '@/components/BreedNode.vue';
@@ -12,7 +12,8 @@ import BreedTree from '@/components/BreedTree.vue';
 import { statShort as short } from '@/lib/breedingTree';
 import { bestPlan } from '@/lib/breedingPlan';
 import { readExport, type BoxData } from '@/lib/boxImport';
-import { prepareMatcher, protectedReason, DITTO_ID } from '@/lib/boxMatch';
+import { prepareMatcher, protectedReason, isValuable, DEFAULT_RULES, DITTO_ID, type GuardRules, type Guard } from '@/lib/boxMatch';
+import type { BoxMon } from '@/lib/boxImport';
 import { DEFAULT_PRICES, PRICE_FIELDS, money, type Prices } from '@/lib/breedingCost';
 import {
   STATS, NATURES, NATURE_BY_ID, EGG_GROUP_ES, PRESETS, treeSize, type StatId,
@@ -325,7 +326,7 @@ watch(() => goal.value.species?.id, () => { if (box.value) void ensureBreedData(
 
 const boxStats = computed(() => {
   const mons = box.value?.mons ?? [];
-  const usable = mons.filter((m) => !protectedReason(m, goal.value.alpha));
+  const usable = mons.filter((m) => !protectedReason(m, goal.value.alpha, guard.value));
   return {
     total: mons.length,
     usable: usable.length,
@@ -345,6 +346,7 @@ const matcher = computed(() => {
     nature: nature.value ? NATURES.indexOf(nature.value) : null,
     alphaGoal: goal.value.alpha,
     gendered: gendered.value,
+    guard: guard.value,
   });
 });
 
@@ -360,6 +362,70 @@ const plan = computed(() => bestPlan(
   matcher.value,
 ));
 const cost = computed(() => plan.value.cost);
+
+
+/* ---- protegidos (paso 5) ---------------------------------------------- */
+
+const GUARD_KEY = 'pokeapp.breeding.guard';
+interface GuardStore { rules: GuardRules; locked: string[]; allowed: string[] }
+function loadGuard(): GuardStore {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GUARD_KEY) || 'null') as Partial<GuardStore> | null;
+    return {
+      rules: { ...DEFAULT_RULES, ...(raw?.rules ?? {}) },
+      locked: Array.isArray(raw?.locked) ? raw!.locked.filter((k) => typeof k === 'string') : [],
+      allowed: Array.isArray(raw?.allowed) ? raw!.allowed.filter((k) => typeof k === 'string') : [],
+    };
+  } catch {
+    return { rules: { ...DEFAULT_RULES }, locked: [], allowed: [] };
+  }
+}
+const guardStore = ref<GuardStore>(loadGuard());
+watch(guardStore, (g) => {
+  try { localStorage.setItem(GUARD_KEY, JSON.stringify(g)); } catch { /* sin almacenamiento */ }
+}, { deep: true });
+const guard = computed<Guard>(() => ({
+  rules: guardStore.value.rules,
+  locked: new Set(guardStore.value.locked),
+  allowed: new Set(guardStore.value.allowed),
+}));
+const rulesEdited = computed(() => (Object.keys(DEFAULT_RULES) as (keyof GuardRules)[]).some((k) => guardStore.value.rules[k] !== DEFAULT_RULES[k]));
+const resetRules = () => { guardStore.value.rules = { ...DEFAULT_RULES }; };
+
+/** Bloquear / desbloquear a mano. */
+function toggleLock(key: string) {
+  const g = guardStore.value;
+  g.allowed = g.allowed.filter((k) => k !== key);
+  g.locked = g.locked.includes(key) ? g.locked.filter((k) => k !== key) : [...g.locked, key];
+}
+/** Permitir uno que protege una regla (o quitar el permiso). */
+function toggleAllow(key: string) {
+  const g = guardStore.value;
+  g.locked = g.locked.filter((k) => k !== key);
+  g.allowed = g.allowed.includes(key) ? g.allowed.filter((k) => k !== key) : [...g.allowed, key];
+}
+
+const thresholds = [
+  { v: 4, label: '4×31' }, { v: 5, label: '5×31' }, { v: 6, label: '6×31' }, { v: 7, label: 'Ninguno' },
+] as const;
+
+const monByKey = computed(() => new Map((box.value?.mons ?? []).map((m) => [m.key, m])));
+const usedKeys = computed(() => new Set(tree.value.owned.map((n) => n.owned!.key)));
+const monTag = (m: BoxMon) => [m.perfect.length >= 4 ? `${m.perfect.length}×31` : '', m.shiny ? 'shiny' : '', m.alpha ? 'alfa' : ''].filter(Boolean).join(', ');
+const valuableUsed = computed(() => [...usedKeys.value].map((k) => monByKey.value.get(k)!).filter((m) => m && isValuable(m)));
+
+const guardQuery = ref('');
+const guardFilter = ref<'protegidos' | 'usables' | 'plan'>('protegidos');
+const guardShown = ref(40);
+const guardList = computed(() => {
+  const q = guardQuery.value.trim().toLocaleLowerCase('es');
+  const rows = (box.value?.mons ?? []).map((m) => ({ mon: m, reason: protectedReason(m, goal.value.alpha, guard.value) }));
+  return rows
+    .filter((r) => (guardFilter.value === 'protegidos' ? !!r.reason : guardFilter.value === 'usables' ? !r.reason : usedKeys.value.has(r.mon.key)))
+    .filter((r) => !q || `${r.mon.name} ${r.mon.speciesName}`.toLocaleLowerCase('es').includes(q))
+    .sort((a, b) => b.mon.perfect.length - a.mon.perfect.length || a.mon.name.localeCompare(b.mon.name, 'es'));
+});
+watch([guardQuery, guardFilter], () => { guardShown.value = 40; });
 
 /** Pokémon de tu caja que entran en el plan, con el paso en el que se usan. */
 const usedInPlan = computed(() => {
@@ -384,7 +450,8 @@ const priceUnused = (k: keyof Prices) => {
 };
 
 const nextSteps = [
-  { n: 5, icon: lockClosedOutline, title: 'Protegidos', text: 'Tus Pokémon terminados nunca se usan como reproductores.' },
+  { n: 6, icon: bookmarkOutline, title: 'Proyectos', text: 'Guarda el plan y marca cada cruce hecho.' },
+  { n: 7, icon: desktopOutline, title: 'App de PC', text: 'Empaquetar PokeTools como programa de Windows.' },
 ];
 </script>
 
@@ -496,6 +563,9 @@ const nextSteps = [
                 <div><strong>{{ tree.crosses.length ? tree.leaves.length : size.bases }}</strong><span>A conseguir</span></div>
                 <div><strong>{{ tree.crosses.length }}</strong><span>Cruces</span></div>
               </div>
+              <p v-for="v in valuableUsed" :key="v.key" class="note bad">
+                <IonIcon :icon="warningOutline" /> Este plan gasta a {{ v.name }} ({{ monTag(v) }}). Si no quieres, bloquéalo en el paso 5.
+              </p>
               <p v-if="tree.owned.length" class="saving">
                 <IonIcon :icon="fileTrayFullOutline" /> Usa {{ tree.owned.length }} de tu caja y ahorra <strong>{{ money(plan.baseline.total - cost.total) }}</strong>
               </p>
@@ -624,7 +694,7 @@ const nextSteps = [
             <p v-if="boxSaveWarning" class="note"><IonIcon :icon="warningOutline" /> No cupo en el almacenamiento: tendrás que importarla otra vez al reabrir la app.</p>
             <p class="note guard">
               <IonIcon :icon="shieldCheckmarkOutline" />
-              {{ boxStats.protected }} no se usan nunca: equipo, cajas de combate, 5×31 o más, shinies, alfas e IVs ocultos. En el paso 5 podrás ajustarlo.
+              {{ boxStats.protected }} protegidos según tus reglas del paso 5; nunca entran en el plan.
             </p>
 
             <p v-if="!goal.species" class="note">Elige una especie para buscar en tu caja.</p>
@@ -644,10 +714,93 @@ const nextSteps = [
                   <span v-if="u.node.nature" class="nat">{{ natureName }}</span>
                 </span>
                 <em class="used-step">{{ u.step ? `Paso ${u.step}` : '' }}</em>
+                <button class="lock-btn" type="button" title="No usar este Pokémon" :aria-label="`Bloquear ${u.node.owned!.label}`" @click="toggleLock(u.node.owned!.key)">
+                  <IonIcon :icon="lockClosedOutline" />
+                </button>
               </div>
             </div>
             <p v-else-if="matcher && tree.crosses.length" class="note">Nada de tu caja encaja en este plan sin desperdiciar IVs.</p>
           </template>
+        </section>
+
+
+        <!-- ===== Protegidos ===== -->
+        <section v-if="box" class="panel guardp">
+          <header class="panel-head">
+            <span class="step">5</span>
+            <div><small>Lo que no se toca</small><h2>Protegidos</h2></div>
+            <button v-if="rulesEdited" class="ghost" type="button" @click="resetRules"><IonIcon :icon="refreshOutline" /> Reglas por defecto</button>
+          </header>
+
+          <div class="rules">
+            <button class="switch" type="button" :aria-pressed="guardStore.rules.team" @click="guardStore.rules.team = !guardStore.rules.team">
+              <span><strong>Equipo y cajas de combate</strong><small>Lo que llevas encima no se cría</small></span>
+              <i :class="{ active: guardStore.rules.team }"><b /></i>
+            </button>
+            <button class="switch" type="button" :aria-pressed="guardStore.rules.shiny" @click="guardStore.rules.shiny = !guardStore.rules.shiny">
+              <span><strong>Shinies</strong><small>Nunca como reproductores</small></span>
+              <i :class="{ active: guardStore.rules.shiny }"><b /></i>
+            </button>
+            <button class="switch" type="button" :aria-pressed="guardStore.rules.alpha" :disabled="goal.alpha" @click="guardStore.rules.alpha = !guardStore.rules.alpha">
+              <span><strong>Alfas</strong><small>{{ goal.alpha ? 'Tu objetivo es alfa: se usan sí o sí' : 'Guárdalos para crías alfa' }}</small></span>
+              <i :class="{ active: guardStore.rules.alpha && !goal.alpha }"><b /></i>
+            </button>
+            <button class="switch" type="button" :aria-pressed="guardStore.rules.noWaste" @click="guardStore.rules.noWaste = !guardStore.rules.noWaste">
+              <span><strong>No desperdiciar IVs</strong><small>No gastar un 3×31 donde basta un 1×31</small></span>
+              <i :class="{ active: guardStore.rules.noWaste }"><b /></i>
+            </button>
+            <div class="rule-seg">
+              <span><strong>Terminados</strong><small>Desde cuántos 31 no se tocan</small></span>
+              <div class="seg">
+                <button v-for="t in thresholds" :key="t.v" type="button" :class="{ on: guardStore.rules.minPerfect === t.v }" @click="guardStore.rules.minPerfect = t.v">{{ t.label }}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="guard-tools">
+            <label class="search small">
+              <IonIcon :icon="searchOutline" />
+              <input v-model="guardQuery" type="search" placeholder="Buscar en tu caja…" />
+            </label>
+            <div class="seg">
+              <button type="button" :class="{ on: guardFilter === 'protegidos' }" @click="guardFilter = 'protegidos'">Protegidos</button>
+              <button type="button" :class="{ on: guardFilter === 'usables' }" @click="guardFilter = 'usables'">Usables</button>
+              <button type="button" :class="{ on: guardFilter === 'plan' }" @click="guardFilter = 'plan'">En el plan</button>
+            </div>
+          </div>
+
+          <div class="mon-list">
+            <div v-for="r in guardList.slice(0, guardShown)" :key="r.mon.key" class="mon-row" :class="{ prot: !!r.reason, inplan: usedKeys.has(r.mon.key) }">
+              <span class="used-sex" :class="r.mon.sex">{{ r.mon.sex === 'f' ? '♀' : r.mon.sex === 'm' ? '♂' : '·' }}</span>
+              <span class="what">
+                <strong>{{ r.mon.name }}<small v-if="r.mon.name !== r.mon.speciesName"> · {{ r.mon.speciesName }}</small></strong>
+                <small>
+                  {{ r.mon.where }} · Nv. {{ r.mon.level }}<template v-if="r.mon.nature !== null"> · {{ NATURES[r.mon.nature].es }}</template>
+                  <template v-if="r.mon.alpha"> · alfa</template><template v-if="r.mon.shiny"> · shiny</template>
+                </small>
+              </span>
+              <span class="pips-mini">
+                <span v-for="(st, i) in STATS" :key="st.id" :class="{ on: r.mon.ivs[i] === 31 }">{{ r.mon.ivsHidden ? '?' : r.mon.ivs[i] }}</span>
+              </span>
+              <em class="reason">{{ r.reason ?? (usedKeys.has(r.mon.key) ? 'En el plan' : 'Usable') }}</em>
+              <button
+                v-if="r.reason === 'IVs ocultos'" class="lock-btn" type="button" disabled title="Sin IVs no se puede usar"
+              ><IonIcon :icon="lockClosedOutline" /></button>
+              <button
+                v-else-if="r.reason && r.reason !== 'Bloqueado por ti'" class="lock-btn allow" type="button"
+                :title="`Permitir usar a ${r.mon.name}`" :aria-label="`Permitir ${r.mon.name}`" @click="toggleAllow(r.mon.key)"
+              ><IonIcon :icon="lockOpenOutline" /></button>
+              <button
+                v-else class="lock-btn" :class="{ active: r.reason === 'Bloqueado por ti' }" type="button"
+                :title="r.reason ? 'Desbloquear' : 'Bloquear'" :aria-label="`${r.reason ? 'Desbloquear' : 'Bloquear'} ${r.mon.name}`" @click="toggleLock(r.mon.key)"
+              ><IonIcon :icon="r.reason ? lockOpenOutline : lockClosedOutline" /></button>
+            </div>
+            <p v-if="!guardList.length" class="state">Nada por aquí.</p>
+            <button v-if="guardList.length > guardShown" class="ghost more" type="button" @click="guardShown += 60">
+              Ver más ({{ guardList.length - guardShown }})
+            </button>
+          </div>
+          <p class="fine">Los que permites a mano aparecen en Usables aunque una regla los proteja. Los IVs ocultos (todos a 15) nunca se usan.</p>
         </section>
 
         <!-- ===== Lista de compras ===== -->
@@ -963,7 +1116,7 @@ html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-to
 .note.guard ion-icon { color: var(--pk-ok); }
 .link { padding: 0; border: 0; color: #f27fb8; background: none; font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
 .used { margin-top: 12px; }
-.used-line { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--pk-ok) 40%, var(--pk-line)); border-radius: 11px; background: color-mix(in srgb, var(--pk-ok) 7%, var(--pk-surface-2)); }
+.used-line { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto 34px; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--pk-ok) 40%, var(--pk-line)); border-radius: 11px; background: color-mix(in srgb, var(--pk-ok) 7%, var(--pk-surface-2)); }
 .used-line + .used-line { margin-top: 5px; }
 .used-sex { font-size: 15px; font-weight: 800; text-align: center; }
 .used-sex.f { color: #f27fb8; } .used-sex.m { color: #5aa6ff; }
@@ -973,9 +1126,43 @@ html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-to
 .pips-mini span.nat { padding: 1px 5px; color: #10261a; background: #7fe0a8; opacity: 1; }
 .used-step { min-width: 52px; color: var(--pk-faint); font-size: 10.5px; font-style: normal; font-weight: 700; text-align: right; }
 @media (max-width: 560px) {
-  .used-line { grid-template-columns: 22px minmax(0, 1fr) auto; }
-  .pips-mini { grid-column: 2 / -1; justify-content: flex-start; }
+  .used-line { grid-template-columns: 22px minmax(0, 1fr) auto 34px; }
+  .pips-mini { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; }
   .used-step { grid-row: 1; grid-column: 3; }
+}
+
+.lock-btn { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--pk-line); border-radius: 10px; color: var(--pk-faint); background: var(--pk-surface); cursor: pointer; }
+.lock-btn:hover { color: var(--pk-danger); border-color: var(--pk-danger); }
+.lock-btn.active { color: #fff; border-color: transparent; background: var(--pk-danger); }
+.lock-btn.allow:hover { color: var(--pk-ok); border-color: var(--pk-ok); }
+.lock-btn:disabled { opacity: .35; cursor: not-allowed; }
+.guardp { margin-top: 14px; }
+.rules { display: grid; gap: 8px; }
+@media (min-width: 900px) { .rules { grid-template-columns: 1fr 1fr; } .rule-seg { grid-column: 1 / -1; } }
+.rules .switch { margin-top: 0; }
+.switch:disabled { opacity: .6; cursor: not-allowed; }
+.rule-seg { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface-2); }
+.rule-seg > span { display: flex; flex: 1 1 180px; flex-direction: column; }
+.rule-seg strong { font-size: 13px; }
+.rule-seg small { color: var(--pk-faint); font-size: 11px; }
+.rule-seg .seg { flex: 1 1 280px; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--pk-surface); }
+.guard-tools { display: grid; gap: 8px; margin-top: 14px; }
+@media (min-width: 900px) { .guard-tools { grid-template-columns: 1fr 1fr; } }
+.search.small { min-height: 42px; }
+.search.small input { height: 40px; font-size: 15px; }
+.mon-list { display: grid; gap: 5px; max-height: 520px; margin-top: 10px; overflow-y: auto; overscroll-behavior: contain; }
+.mon-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 96px 34px; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--pk-line); border-radius: 11px; background: var(--pk-surface-2); }
+.mon-row.prot { opacity: .82; background: var(--pk-surface); }
+.mon-row.inplan { border-color: color-mix(in srgb, var(--pk-ok) 50%, var(--pk-line)); }
+.mon-row .what strong small { color: var(--pk-faint); font-size: 10.5px; font-weight: 600; }
+.reason { color: var(--pk-faint); font-size: 10.5px; font-style: normal; font-weight: 700; text-align: right; }
+.mon-row.prot .reason { color: var(--pk-warn); }
+.more { justify-self: center; margin: 6px 0 2px; }
+@media (max-width: 640px) {
+  .mon-row { grid-template-columns: 22px minmax(0, 1fr) auto 34px; }
+  .mon-row .pips-mini { grid-column: 2 / 4; grid-row: 2; justify-content: flex-start; }
+  .mon-row .reason { grid-row: 1; grid-column: 3; }
+  .mon-row .lock-btn { grid-row: 1 / 3; grid-column: 4; }
 }
 
 /* Modo claro: el rosa claro no se lee sobre fondo blanco. */
