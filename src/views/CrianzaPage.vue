@@ -2,9 +2,11 @@
 import { computed, ref, watch } from 'vue';
 import { IonPage, IonContent, IonIcon, IonModal, IonSpinner } from '@ionic/vue';
 import {
-  eggOutline, searchOutline, closeOutline, chevronDownOutline, checkmarkOutline,
-  refreshOutline, gitNetworkOutline, fileTrayFullOutline, lockClosedOutline,
-  warningOutline, sparklesOutline, maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline, cloudUploadOutline, trashOutline, shieldCheckmarkOutline, lockOpenOutline, bookmarkOutline, desktopOutline, saveOutline, checkmarkCircleOutline,
+  eggOutline, searchOutline, closeOutline, chevronDownOutline, checkmarkOutline, refreshOutline,
+  gitNetworkOutline, fileTrayFullOutline, lockClosedOutline, warningOutline, sparklesOutline,
+  maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline,
+  cloudUploadOutline, trashOutline, lockOpenOutline, bookmarkOutline, saveOutline,
+  checkmarkCircleOutline, settingsOutline,
 } from 'ionicons/icons';
 import ModuleHero from '@/components/ModuleHero.vue';
 import BreedNode from '@/components/BreedNode.vue';
@@ -18,7 +20,7 @@ import BreedProject from '@/components/BreedProject.vue';
 import { loadProjects, saveProjects, reservations, snapshot, type Project } from '@/lib/breedingProjects';
 import { DEFAULT_PRICES, PRICE_FIELDS, money, type Prices } from '@/lib/breedingCost';
 import {
-  STATS, NATURES, NATURE_BY_ID, EGG_GROUP_ES, PRESETS, treeSize, type StatId,
+  STATS, NATURES, NATURE_BY_ID, EGG_GROUP_ES, PRESETS, type StatId,
 } from '@/data/breeding';
 
 /* ---- objetivo guardado ------------------------------------------------ */
@@ -110,21 +112,11 @@ const breedNote = computed(() => {
 /* ---- resumen ---------------------------------------------------------- */
 
 const ivCount = computed(() => goal.value.ivs.length);
-const size = computed(() => treeSize(ivCount.value, !!nature.value));
 const goalTitle = computed(() => {
   const parts: string[] = [];
   if (ivCount.value) parts.push(`${ivCount.value}×31`);
   if (nature.value) parts.push(nature.value.es);
   return parts.join(' · ') || 'Sin requisitos';
-});
-
-/** Filas de la pirámide, de las bases (abajo) al objetivo (arriba). */
-const pyramid = computed(() => {
-  const rows: { n: number; label: string }[] = [];
-  for (let n = size.value.bases; n >= 1; n /= 2) {
-    rows.push({ n, label: n === 1 ? 'Objetivo' : n === size.value.bases ? `${n} bases` : `${n} intermedios` });
-  }
-  return rows.reverse();
 });
 
 /* ---- selector de especie ---------------------------------------------- */
@@ -236,7 +228,19 @@ const eggGroupText = computed(() =>
 /** Hay papeles ♀/♂ si la especie tiene hembras (las solo-hembra cruzan con machos de su grupo). */
 const gendered = computed(() => genderRate.value > 0);
 const tree = computed(() => plan.value.tree);
-const view = ref<'pasos' | 'arbol'>('pasos');
+const view = ref<'pasos' | 'arbol' | 'compras'>('pasos');
+const pricesOpen = ref(false);
+
+/** Pestaña de la página; se recuerda entre visitas. */
+type Tab = 'plan' | 'caja' | 'proyectos';
+const TAB_KEY = 'pokeapp.breeding.tab';
+const tab = ref<Tab>((() => {
+  try {
+    const t = localStorage.getItem(TAB_KEY);
+    return t === 'caja' || t === 'proyectos' ? t : 'plan';
+  } catch { return 'plan'; }
+})());
+watch(tab, (t) => { try { localStorage.setItem(TAB_KEY, t); } catch { /* sin almacenamiento */ } });
 const speciesName = computed(() => goal.value.species?.name ?? 'Pokémon');
 const natureName = computed(() => nature.value?.es ?? '');
 const recioList = computed(() => STATS
@@ -400,7 +404,7 @@ function saveProject() {
   };
   projects.value = [p, ...projects.value];
   openProject.value = p.id;
-  savedMsg.value = `Guardado en Proyectos${reservedCount ? ` · ${reservedCount} de tu caja quedan reservados` : ''}`;
+  savedMsg.value = reservedCount ? `Guardado. Sus ${reservedCount} Pokémon de tu caja quedan apartados para él.` : 'Guardado en Proyectos.';
   window.setTimeout(() => { savedMsg.value = ''; }, 4000);
 }
 
@@ -426,7 +430,7 @@ function loadProjectGoal(p: Project) {
   const g = p.goal as Goal | null;
   if (g && typeof g === 'object' && Array.isArray(g.ivs)) {
     goal.value = { ...blank(), ...g };
-    document.querySelector('.layout')?.scrollIntoView({ behavior: 'smooth' });
+    tab.value = 'plan';
   }
 }
 
@@ -472,6 +476,9 @@ function toggleAllow(key: string) {
   g.allowed = g.allowed.includes(key) ? g.allowed.filter((k) => k !== key) : [...g.allowed, key];
 }
 
+const levelRules = [
+  { v: 0, label: 'Usar todos' }, { v: 50, label: 'Desde Nv. 50' }, { v: 100, label: 'Nv. 100' },
+] as const;
 const thresholds = [
   { v: 4, label: '4×31' }, { v: 5, label: '5×31' }, { v: 6, label: '6×31' }, { v: 7, label: 'Ninguno' },
 ] as const;
@@ -482,7 +489,7 @@ const monTag = (m: BoxMon) => [m.perfect.length >= 4 ? `${m.perfect.length}×31`
 const valuableUsed = computed(() => [...usedKeys.value].map((k) => monByKey.value.get(k)!).filter((m) => m && isValuable(m)));
 
 const guardQuery = ref('');
-const guardFilter = ref<'protegidos' | 'usables' | 'plan'>('protegidos');
+const guardFilter = ref<'protegidos' | 'usables' | 'plan'>('usables');
 const guardShown = ref(40);
 const guardList = computed(() => {
   const q = guardQuery.value.trim().toLocaleLowerCase('es');
@@ -516,9 +523,7 @@ const priceUnused = (k: keyof Prices) => {
   return false;
 };
 
-const nextSteps = [
-  { n: 7, icon: desktopOutline, title: 'App de PC', text: 'Empaquetar PokeTools como programa de Windows.' },
-];
+
 </script>
 
 <template>
@@ -527,421 +532,427 @@ const nextSteps = [
       <div class="pk-pad">
         <ModuleHero
           eyebrow="Árbol de IVs" title="Crianza"
-          description="Define el Pokémon que quieres criar y mira cuánto trabajo lleva."
+          description="Planifica una crianza aprovechando los Pokémon que ya tienes."
           :icon="eggOutline" tone="pink"
         />
 
-        <div class="layout">
-          <!-- ===== Objetivo ===== -->
-          <section class="panel">
-            <header class="panel-head">
-              <span class="step">1</span>
-              <div><small>Define</small><h2>Objetivo</h2></div>
-              <button class="ghost" type="button" @click="reset"><IonIcon :icon="refreshOutline" /> Reiniciar</button>
-            </header>
-
-            <button class="species" type="button" @click="openPicker">
-              <span class="mon">
-                <img v-if="goal.species && !spriteFailed" :src="sprite(goal.species.id)" alt="" @error="spriteFailed = true" />
-                <IonIcon v-else :icon="eggOutline" />
-              </span>
-              <span class="species-copy">
-                <template v-if="goal.species">
-                  <strong>{{ goal.species.name }} <small>#{{ goal.species.id }}</small></strong>
-                  <span>{{ eggGroupText }}</span>
-                  <span>{{ genderText }}</span>
-                </template>
-                <template v-else>
-                  <strong>Elige una especie</strong>
-                  <span>Grupo huevo y sexo se rellenan solos</span>
-                </template>
-              </span>
-              <IonIcon class="chev" :icon="chevronDownOutline" />
-            </button>
-            <p v-if="breedNote" class="note" :class="{ bad: breedNote.bad }">
-              <IonIcon :icon="warningOutline" /> {{ breedNote.text }}
-            </p>
-
-            <div class="field-head">
-              <label class="pk-label">IVs perfectos</label>
-              <span class="count">{{ ivCount }}×31</span>
-            </div>
-            <div class="ivs" role="group" aria-label="IVs perfectos">
-              <button
-                v-for="s in STATS" :key="s.id" type="button"
-                class="iv" :class="{ on: hasIv(s.id), up: nature?.up === s.id, down: nature?.down === s.id }"
-                :aria-pressed="hasIv(s.id)" @click="toggleIv(s.id)"
-              >
-                <small>{{ s.label }}</small>
-                <strong>{{ hasIv(s.id) ? '31' : '—' }}</strong>
-                <i v-if="nature?.up === s.id">+</i><i v-else-if="nature?.down === s.id">−</i>
-              </button>
-            </div>
-            <div class="presets">
-              <button
-                v-for="p in PRESETS" :key="p.id" type="button"
-                :class="{ active: activePreset === p.id }" :title="p.hint" @click="applyPreset(p.stats)"
-              >{{ p.label }} <small>{{ p.hint }}</small></button>
-            </div>
-
-            <label class="pk-label top" for="nature">Naturaleza</label>
-            <div class="select-wrap">
-              <select id="nature" v-model="goal.nature">
-                <option value="">Cualquiera (sin Piedraeterna)</option>
-                <option v-for="n in NATURES" :key="n.id" :value="n.id">{{ n.es }} · {{ natureEffect(n) }}</option>
-              </select>
-              <IonIcon :icon="chevronDownOutline" />
-            </div>
-            <p v-if="natureClash" class="note">
-              <IonIcon :icon="warningOutline" />
-              {{ nature!.es }} baja {{ statShort(nature!.down) }}, que pediste perfecto. Es válido, pero revisa si lo quieres así.
-            </p>
-
-            <label class="pk-label top">Sexo del resultado</label>
-            <div class="seg" role="radiogroup" aria-label="Sexo">
-              <button type="button" :class="{ on: goal.gender === 'any' }" @click="goal.gender = 'any'">Cualquiera</button>
-              <button type="button" :class="{ on: goal.gender === 'm' }" :disabled="!canMale" @click="goal.gender = 'm'">
-                <IonIcon :icon="maleOutline" /> Macho
-              </button>
-              <button type="button" :class="{ on: goal.gender === 'f' }" :disabled="!canFemale" @click="goal.gender = 'f'">
-                <IonIcon :icon="femaleOutline" /> Hembra
-              </button>
-            </div>
-
-            <button class="switch" type="button" :aria-pressed="goal.alpha" @click="goal.alpha = !goal.alpha">
-              <span><strong>Alfa</strong><small>Todo el árbol tiene que ser alfa (o Ditto alfa)</small></span>
-              <i :class="{ active: goal.alpha }"><b /></i>
-            </button>
-          </section>
-
-          <!-- ===== Resumen ===== -->
-          <aside class="side">
-            <section class="panel summary">
-              <small class="kicker">Tu objetivo</small>
-              <h2>{{ goal.species?.name ?? 'Pokémon' }} <span>{{ goalTitle }}</span></h2>
-              <p class="tags">
-                <span v-if="goal.gender !== 'any'">{{ goal.gender === 'm' ? '♂ Macho' : '♀ Hembra' }}</span>
-                <span v-if="goal.alpha"><IonIcon :icon="sparklesOutline" /> Alfa</span>
-                <span v-if="nature">Piedraeterna</span>
-              </p>
-
-              <div class="metrics">
-                <div><strong>{{ tree.crosses.length ? tree.leaves.length : size.bases }}</strong><span>A conseguir</span></div>
-                <div><strong>{{ tree.crosses.length }}</strong><span>Cruces</span></div>
-              </div>
-              <p v-for="v in valuableUsed" :key="v.key" class="note bad">
-                <IonIcon :icon="warningOutline" /> Este plan gasta a {{ v.name }} ({{ monTag(v) }}). Si no quieres, bloquéalo en el paso 5.
-              </p>
-              <p v-if="tree.owned.length" class="saving">
-                <IonIcon :icon="fileTrayFullOutline" /> Usa {{ tree.owned.length }} de tu caja y ahorra <strong>{{ money(plan.baseline.total - cost.total) }}</strong>
-              </p>
-              <div class="cost-big">
-                <span>Coste estimado</span>
-                <strong>{{ money(cost.total) }}</strong>
-              </div>
-
-              <div class="pyramid" aria-hidden="true">
-                <div v-for="row in pyramid" :key="row.n" class="row">
-                  <div class="dots">
-                    <span v-for="i in Math.min(row.n, 16)" :key="i" :class="{ top: row.n === 1 }" />
-                    <em v-if="row.n > 16">+{{ row.n - 16 }}</em>
-                  </div>
-                  <small>{{ row.label }}</small>
-                </div>
-              </div>
-              <p class="fine">La pirámide es el árbol completo, sin contar los Pokémon de tu caja.</p>
-            </section>
-
-            <section class="panel soon">
-              <small class="kicker">Lo que viene</small>
-              <div v-for="s in nextSteps" :key="s.n" class="soon-item">
-                <span class="soon-icon"><IonIcon :icon="s.icon" /></span>
-                <div><strong>{{ s.title }}</strong><small>{{ s.text }}</small></div>
-                <em>Paso {{ s.n }}</em>
-              </div>
-            </section>
-          </aside>
-        </div>
-
-        <!-- ===== Árbol de cruces ===== -->
-        <section class="panel plan">
-          <header class="panel-head">
-            <span class="step">2</span>
-            <div><small>Plan</small><h2>Árbol de cruces</h2></div>
-            <div class="seg view-seg" role="tablist" aria-label="Vista del plan">
-              <button type="button" role="tab" :aria-selected="view === 'pasos'" :class="{ on: view === 'pasos' }" @click="view = 'pasos'">
-                <IonIcon :icon="listOutline" /> Pasos
-              </button>
-              <button type="button" role="tab" :aria-selected="view === 'arbol'" :class="{ on: view === 'arbol' }" @click="view = 'arbol'">
-                <IonIcon :icon="gitNetworkOutline" /> Árbol
-              </button>
-            </div>
-          </header>
-
-          <div v-if="!tree.crosses.length" class="empty-plan">
-            <IonIcon :icon="eggOutline" />
-            <p v-if="!ivCount && !nature">Sin IVs ni naturaleza que pedir: cualquier {{ speciesName }} sirve.</p>
-            <p v-else>Con un solo requisito no hace falta criar: consigue un {{ speciesName }} que ya lo tenga.</p>
-          </div>
-
-          <template v-else>
-            <div class="totals">
-              <span><strong>{{ tree.leaves.length }}</strong> a conseguir</span>
-              <span v-if="tree.owned.length" class="mine-total"><strong>{{ tree.owned.length }}</strong> tuyos</span>
-              <span><strong>{{ tree.crosses.length }}</strong> cruces</span>
-              <span><strong>{{ recioTotal }}</strong> Recios</span>
-              <span v-if="tree.piedras"><strong>{{ tree.piedras }}</strong> Piedraeterna</span>
-            </div>
-            <div class="items">
-              <span v-for="r in recioList" :key="r.id">{{ r.n }}× {{ r.item }} <small>{{ short(r.id) }}</small></span>
-            </div>
-            <p v-if="sexNote" class="note"><IonIcon :icon="warningOutline" /> {{ sexNote }}</p>
-            <p class="fine">Cada objeto se gasta junto con el padre que lo lleva, así que cada uso cuenta como uno. Los precios se calculan en el paso 3.</p>
-            <div class="save-row">
-              <button class="primary" type="button" @click="saveProject"><IonIcon :icon="saveOutline" /> Guardar como proyecto</button>
-              <span v-if="savedMsg" class="saved-msg"><IonIcon :icon="checkmarkCircleOutline" /> {{ savedMsg }}</span>
-            </div>
-
-            <ol v-if="view === 'pasos'" class="steps">
-              <li v-for="c in tree.crosses" :key="c.id" class="cross" :class="{ final: c.depth === 0 }">
-                <div class="cross-head">
-                  <strong>{{ c.depth === 0 ? 'Cruce final' : `Paso ${c.step}` }}</strong>
-                  <small>{{ c.ivs.length }}×31{{ c.nature ? ` · ${natureName}` : '' }}</small>
-                  <span class="step-cost">{{ money(cost.perStep.get(c.step!) ?? 0) }}</span>
-                </div>
-                <div class="cross-row">
-                  <BreedNode :node="c.parents![0]" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
-                  <span class="op"><IonIcon :icon="addOutline" /></span>
-                  <BreedNode :node="c.parents![1]" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
-                  <span class="op"><IonIcon :icon="arrowForwardOutline" /></span>
-                  <BreedNode :node="c" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" :show-held="false" />
-                </div>
-              </li>
-            </ol>
-
-            <div v-else class="tree-scroll">
-              <BreedTree :node="tree.root" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
-            </div>
-          </template>
-        </section>
-
-
-        <!-- ===== Mi caja ===== -->
-        <section class="panel boxp">
-          <header class="panel-head">
-            <span class="step">4</span>
-            <div><small>Tus Pokémon</small><h2>Mi caja</h2></div>
-            <template v-if="box">
-              <button class="ghost" type="button" @click="fileInput?.click()"><IonIcon :icon="cloudUploadOutline" /> Actualizar</button>
-              <button class="ghost icon-only" type="button" aria-label="Borrar caja" @click="clearBox"><IonIcon :icon="trashOutline" /></button>
-            </template>
-          </header>
-          <input ref="fileInput" class="hidden-input" type="file" accept=".zip,.json,application/zip,application/json" @change="importFile(($event.target as HTMLInputElement).files?.[0])" />
-
-          <button
-            v-if="!box" type="button" class="drop" :class="{ over: dragging }"
-            @click="fileInput?.click()" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop"
-          >
-            <IonIcon :icon="cloudUploadOutline" />
-            <strong>{{ importing ? 'Leyendo…' : 'Suelta aquí tu dump.zip' }}</strong>
-            <span>o toca para elegirlo · también vale data/monsters.json</span>
+        <nav class="tabs" role="tablist" aria-label="Secciones de crianza">
+          <button type="button" role="tab" :aria-selected="tab === 'plan'" :class="{ on: tab === 'plan' }" @click="tab = 'plan'">
+            <IonIcon :icon="gitNetworkOutline" /> Planificar
           </button>
-          <ol v-if="!box" class="how">
-            <li>En PokeMMO: Ajustes › Utilidades › Exportar recursos modificables.</li>
-            <li>Marca solo <strong>Pokémon Poseído</strong> y acepta.</li>
-            <li>El archivo queda en la carpeta de PokeMMO, en <code>dump\resources\dump.zip</code>.</li>
-          </ol>
-          <p v-if="boxError" class="note bad"><IonIcon :icon="warningOutline" /> {{ boxError }}</p>
+          <button type="button" role="tab" :aria-selected="tab === 'caja'" :class="{ on: tab === 'caja' }" @click="tab = 'caja'">
+            <IonIcon :icon="fileTrayFullOutline" /> Mi caja
+            <em v-if="box">{{ boxStats.total }}</em>
+          </button>
+          <button type="button" role="tab" :aria-selected="tab === 'proyectos'" :class="{ on: tab === 'proyectos' }" @click="tab = 'proyectos'">
+            <IonIcon :icon="bookmarkOutline" /> Proyectos
+            <em v-if="activeProjects">{{ activeProjects }}</em>
+          </button>
+        </nav>
 
-          <template v-if="box">
-            <div class="totals">
-              <span><strong>{{ boxStats.total }}</strong> Pokémon</span>
-              <span><strong>{{ boxStats.one }}</strong> con 1×31</span>
-              <span><strong>{{ boxStats.multi }}</strong> con 2–4×31</span>
-              <span><strong>{{ boxStats.ditto }}</strong> Ditto</span>
-            </div>
-            <p class="fine">Importada: {{ fmtDate(box.importedAt) }}<template v-if="box.fileDate"> · Exportación: {{ fmtDate(box.fileDate) }}</template> · Se guarda solo en este dispositivo</p>
-            <p v-if="boxSaveWarning" class="note"><IonIcon :icon="warningOutline" /> No cupo en el almacenamiento: tendrás que importarla otra vez al reabrir la app.</p>
-            <p class="note guard">
-              <IonIcon :icon="shieldCheckmarkOutline" />
-              {{ boxStats.protected }} protegidos según tus reglas del paso 5; nunca entran en el plan.
-            </p>
+        <!-- ================= PLANIFICAR ================= -->
+        <template v-if="tab === 'plan'">
+          <div class="layout">
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Objetivo</h2>
+                <button class="ghost" type="button" @click="reset"><IonIcon :icon="refreshOutline" /> Reiniciar</button>
+              </header>
 
-            <p v-if="!goal.species" class="note">Elige una especie para buscar en tu caja.</p>
-            <p v-else-if="speciesDataState === 'loading'" class="note"><IonSpinner name="dots" /> Buscando la familia y los grupos huevo de {{ goal.species.name }}…</p>
-            <p v-else-if="speciesDataState === 'error'" class="note bad">
-              <IonIcon :icon="warningOutline" /> No se pudo consultar PokéAPI.
-              <button class="link" type="button" @click="speciesDataState = 'idle'; ensureBreedData()">Reintentar</button>
-            </p>
-
-            <div v-if="usedInPlan.length" class="used">
-              <div class="shop-group-head"><span>Entran en el plan</span><span>{{ usedInPlan.length }}</span></div>
-              <div v-for="u in usedInPlan" :key="u.node.id" class="used-line">
-                <span class="used-sex" :class="u.node.sex">{{ u.node.sex === 'f' ? '♀' : u.node.sex === 'm' ? '♂' : '·' }}</span>
-                <span class="what"><strong>{{ u.node.owned!.label }}</strong><small>{{ u.node.owned!.where }}</small></span>
-                <span class="pips-mini">
-                  <span v-for="st in STATS" :key="st.id" :class="{ on: u.node.ivs.includes(st.id) }">{{ st.short }}</span>
-                  <span v-if="u.node.nature" class="nat">{{ natureName }}</span>
+              <button class="species" type="button" @click="openPicker">
+                <span class="mon">
+                  <img v-if="goal.species && !spriteFailed" :src="sprite(goal.species.id)" alt="" @error="spriteFailed = true" />
+                  <IonIcon v-else :icon="eggOutline" />
                 </span>
-                <em class="used-step">{{ u.step ? `Paso ${u.step}` : '' }}</em>
-                <button class="lock-btn" type="button" title="No usar este Pokémon" :aria-label="`Bloquear ${u.node.owned!.label}`" @click="toggleLock(u.node.owned!.key)">
-                  <IonIcon :icon="lockClosedOutline" />
+                <span class="species-copy">
+                  <template v-if="goal.species">
+                    <strong>{{ goal.species.name }} <small>#{{ goal.species.id }}</small></strong>
+                    <span>{{ eggGroupText }}</span>
+                    <span>{{ genderText }}</span>
+                  </template>
+                  <template v-else>
+                    <strong>Elige una especie</strong>
+                    <span>Toca para buscarla</span>
+                  </template>
+                </span>
+                <IonIcon class="chev" :icon="chevronDownOutline" />
+              </button>
+              <p v-if="breedNote" class="note" :class="{ bad: breedNote.bad }">
+                <IonIcon :icon="warningOutline" /> {{ breedNote.text }}
+              </p>
+
+              <div class="field-head">
+                <label class="pk-label">IVs perfectos</label>
+                <span class="count">{{ ivCount }}×31</span>
+              </div>
+              <div class="ivs" role="group" aria-label="IVs perfectos">
+                <button
+                  v-for="s in STATS" :key="s.id" type="button"
+                  class="iv" :class="{ on: hasIv(s.id), up: nature?.up === s.id, down: nature?.down === s.id }"
+                  :aria-pressed="hasIv(s.id)" @click="toggleIv(s.id)"
+                >
+                  <small>{{ s.label }}</small>
+                  <strong>{{ hasIv(s.id) ? '31' : '—' }}</strong>
+                  <i v-if="nature?.up === s.id">+</i><i v-else-if="nature?.down === s.id">−</i>
                 </button>
               </div>
-            </div>
-            <p v-else-if="matcher && tree.crosses.length" class="note">Nada de tu caja encaja en este plan sin desperdiciar IVs.</p>
-          </template>
-        </section>
-
-
-        <!-- ===== Protegidos ===== -->
-        <section v-if="box" class="panel guardp">
-          <header class="panel-head">
-            <span class="step">5</span>
-            <div><small>Lo que no se toca</small><h2>Protegidos</h2></div>
-            <button v-if="rulesEdited" class="ghost" type="button" @click="resetRules"><IonIcon :icon="refreshOutline" /> Reglas por defecto</button>
-          </header>
-
-          <div class="rules">
-            <button class="switch" type="button" :aria-pressed="guardStore.rules.team" @click="guardStore.rules.team = !guardStore.rules.team">
-              <span><strong>Equipo y cajas de combate</strong><small>Lo que llevas encima no se cría</small></span>
-              <i :class="{ active: guardStore.rules.team }"><b /></i>
-            </button>
-            <button class="switch" type="button" :aria-pressed="guardStore.rules.shiny" @click="guardStore.rules.shiny = !guardStore.rules.shiny">
-              <span><strong>Shinies</strong><small>Nunca como reproductores</small></span>
-              <i :class="{ active: guardStore.rules.shiny }"><b /></i>
-            </button>
-            <button class="switch" type="button" :aria-pressed="guardStore.rules.alpha" :disabled="goal.alpha" @click="guardStore.rules.alpha = !guardStore.rules.alpha">
-              <span><strong>Alfas</strong><small>{{ goal.alpha ? 'Tu objetivo es alfa: se usan sí o sí' : 'Guárdalos para crías alfa' }}</small></span>
-              <i :class="{ active: guardStore.rules.alpha && !goal.alpha }"><b /></i>
-            </button>
-            <button class="switch" type="button" :aria-pressed="guardStore.rules.noWaste" @click="guardStore.rules.noWaste = !guardStore.rules.noWaste">
-              <span><strong>No desperdiciar IVs</strong><small>No gastar un 3×31 donde basta un 1×31</small></span>
-              <i :class="{ active: guardStore.rules.noWaste }"><b /></i>
-            </button>
-            <div class="rule-seg">
-              <span><strong>Terminados</strong><small>Desde cuántos 31 no se tocan</small></span>
-              <div class="seg">
-                <button v-for="t in thresholds" :key="t.v" type="button" :class="{ on: guardStore.rules.minPerfect === t.v }" @click="guardStore.rules.minPerfect = t.v">{{ t.label }}</button>
+              <div class="presets">
+                <button
+                  v-for="p in PRESETS" :key="p.id" type="button"
+                  :class="{ active: activePreset === p.id }" :title="p.hint" @click="applyPreset(p.stats)"
+                >{{ p.label }} <small>{{ p.hint }}</small></button>
               </div>
-            </div>
+
+              <label class="pk-label top" for="nature">Naturaleza</label>
+              <div class="select-wrap">
+                <select id="nature" v-model="goal.nature">
+                  <option value="">Cualquiera</option>
+                  <option v-for="n in NATURES" :key="n.id" :value="n.id">{{ n.es }} · {{ natureEffect(n) }}</option>
+                </select>
+                <IonIcon :icon="chevronDownOutline" />
+              </div>
+              <p v-if="natureClash" class="note">
+                <IonIcon :icon="warningOutline" />
+                {{ nature!.es }} baja {{ statShort(nature!.down) }}, que pediste en 31.
+              </p>
+
+              <label class="pk-label top">Sexo</label>
+              <div class="seg" role="radiogroup" aria-label="Sexo">
+                <button type="button" :class="{ on: goal.gender === 'any' }" @click="goal.gender = 'any'">Cualquiera</button>
+                <button type="button" :class="{ on: goal.gender === 'm' }" :disabled="!canMale" @click="goal.gender = 'm'">
+                  <IonIcon :icon="maleOutline" /> Macho
+                </button>
+                <button type="button" :class="{ on: goal.gender === 'f' }" :disabled="!canFemale" @click="goal.gender = 'f'">
+                  <IonIcon :icon="femaleOutline" /> Hembra
+                </button>
+              </div>
+
+              <button class="switch" type="button" :aria-pressed="goal.alpha" @click="goal.alpha = !goal.alpha">
+                <span><strong>Alfa</strong><small>Todos los padres tienen que ser alfa</small></span>
+                <i :class="{ active: goal.alpha }"><b /></i>
+              </button>
+            </section>
+
+            <aside class="side">
+              <section class="panel summary">
+                <h2>{{ goal.species?.name ?? 'Pokémon' }} <span>{{ goalTitle }}</span></h2>
+                <p v-if="goal.gender !== 'any' || goal.alpha" class="tags">
+                  <span v-if="goal.gender !== 'any'">{{ goal.gender === 'm' ? '♂ Macho' : '♀ Hembra' }}</span>
+                  <span v-if="goal.alpha"><IonIcon :icon="sparklesOutline" /> Alfa</span>
+                </p>
+
+                <div class="cost-big">
+                  <span>Coste estimado</span>
+                  <strong>{{ money(cost.total) }}</strong>
+                </div>
+                <div class="metrics">
+                  <div><strong>{{ tree.leaves.length }}</strong><span>A conseguir</span></div>
+                  <div><strong>{{ tree.crosses.length }}</strong><span>Cruces</span></div>
+                  <div class="mine"><strong>{{ tree.owned.length }}</strong><span>De tu caja</span></div>
+                </div>
+
+                <p v-if="tree.owned.length" class="saving">
+                  <IonIcon :icon="checkmarkCircleOutline" /> Tu caja te ahorra <strong>{{ money(plan.baseline.total - cost.total) }}</strong>
+                </p>
+                <p v-for="v in valuableUsed" :key="v.key" class="note bad">
+                  <IonIcon :icon="warningOutline" />
+                  <span>Gasta a <strong>{{ v.name }}</strong> ({{ monTag(v) }}).
+                    <button class="link" type="button" @click="toggleLock(v.key)">No usarlo</button></span>
+                </p>
+
+                <button v-if="!box" class="hint" type="button" @click="tab = 'caja'">
+                  <IonIcon :icon="cloudUploadOutline" />
+                  <span><strong>Importa tu caja</strong><small>Para usar los Pokémon que ya tienes</small></span>
+                </button>
+                <p v-else-if="speciesDataState === 'loading'" class="note"><IonSpinner name="dots" /> Buscando compatibles en tu caja…</p>
+                <p v-else-if="speciesDataState === 'error'" class="note bad">
+                  <IonIcon :icon="warningOutline" /> No se pudo consultar PokéAPI.
+                  <button class="link" type="button" @click="speciesDataState = 'idle'; ensureBreedData()">Reintentar</button>
+                </p>
+
+                <button class="primary block" type="button" :disabled="!tree.crosses.length" @click="saveProject">
+                  <IonIcon :icon="saveOutline" /> Guardar proyecto
+                </button>
+                <p v-if="savedMsg" class="saved-msg">
+                  <IonIcon :icon="checkmarkCircleOutline" /> {{ savedMsg }}
+                  <button class="link" type="button" @click="tab = 'proyectos'">Ver</button>
+                </p>
+              </section>
+            </aside>
           </div>
 
-          <div class="guard-tools">
-            <label class="search small">
-              <IonIcon :icon="searchOutline" />
-              <input v-model="guardQuery" type="search" placeholder="Buscar en tu caja…" />
-            </label>
-            <div class="seg">
-              <button type="button" :class="{ on: guardFilter === 'protegidos' }" @click="guardFilter = 'protegidos'">Protegidos</button>
-              <button type="button" :class="{ on: guardFilter === 'usables' }" @click="guardFilter = 'usables'">Usables</button>
-              <button type="button" :class="{ on: guardFilter === 'plan' }" @click="guardFilter = 'plan'">En el plan</button>
+          <section class="panel plan">
+            <header class="panel-head">
+              <h2>Plan</h2>
+              <div class="seg view-seg" role="tablist" aria-label="Vista del plan">
+                <button type="button" role="tab" :aria-selected="view === 'pasos'" :class="{ on: view === 'pasos' }" @click="view = 'pasos'">
+                  <IonIcon :icon="listOutline" /> Pasos
+                </button>
+                <button type="button" role="tab" :aria-selected="view === 'arbol'" :class="{ on: view === 'arbol' }" @click="view = 'arbol'">
+                  <IonIcon :icon="gitNetworkOutline" /> Árbol
+                </button>
+                <button type="button" role="tab" :aria-selected="view === 'compras'" :class="{ on: view === 'compras' }" @click="view = 'compras'">
+                  <IonIcon :icon="pricetagOutline" /> Compras
+                </button>
+              </div>
+            </header>
+
+            <div v-if="!tree.crosses.length" class="empty-plan">
+              <IonIcon :icon="eggOutline" />
+              <p v-if="!ivCount && !nature">Sin IVs ni naturaleza que pedir: cualquier {{ speciesName }} sirve.</p>
+              <p v-else>Con un solo requisito no hace falta criar: consigue un {{ speciesName }} que ya lo tenga.</p>
             </div>
-          </div>
 
-          <div class="mon-list">
-            <div v-for="r in guardList.slice(0, guardShown)" :key="r.mon.key" class="mon-row" :class="{ prot: !!r.reason, inplan: usedKeys.has(r.mon.key) }">
-              <span class="used-sex" :class="r.mon.sex">{{ r.mon.sex === 'f' ? '♀' : r.mon.sex === 'm' ? '♂' : '·' }}</span>
-              <span class="what">
-                <strong>{{ r.mon.name }}<small v-if="r.mon.name !== r.mon.speciesName"> · {{ r.mon.speciesName }}</small></strong>
-                <small>
-                  {{ r.mon.where }} · Nv. {{ r.mon.level }}<template v-if="r.mon.nature !== null"> · {{ NATURES[r.mon.nature].es }}</template>
-                  <template v-if="r.mon.alpha"> · alfa</template><template v-if="r.mon.shiny"> · shiny</template>
-                </small>
-              </span>
-              <span class="pips-mini">
-                <span v-for="(st, i) in STATS" :key="st.id" :class="{ on: r.mon.ivs[i] === 31 }">{{ r.mon.ivsHidden ? '?' : r.mon.ivs[i] }}</span>
-              </span>
-              <em class="reason">{{ r.reason ?? (usedKeys.has(r.mon.key) ? 'En el plan' : 'Usable') }}</em>
-              <button
-                v-if="r.reason === 'IVs ocultos'" class="lock-btn" type="button" disabled title="Sin IVs no se puede usar"
-              ><IonIcon :icon="lockClosedOutline" /></button>
-              <button
-                v-else-if="r.reason?.startsWith('Reservado')" class="lock-btn" type="button" disabled title="Lo usa un proyecto sin terminar"
-              ><IonIcon :icon="bookmarkOutline" /></button>
-              <button
-                v-else-if="r.reason && r.reason !== 'Bloqueado por ti'" class="lock-btn allow" type="button"
-                :title="`Permitir usar a ${r.mon.name}`" :aria-label="`Permitir ${r.mon.name}`" @click="toggleAllow(r.mon.key)"
-              ><IonIcon :icon="lockOpenOutline" /></button>
-              <button
-                v-else class="lock-btn" :class="{ active: r.reason === 'Bloqueado por ti' }" type="button"
-                :title="r.reason ? 'Desbloquear' : 'Bloquear'" :aria-label="`${r.reason ? 'Desbloquear' : 'Bloquear'} ${r.mon.name}`" @click="toggleLock(r.mon.key)"
-              ><IonIcon :icon="r.reason ? lockOpenOutline : lockClosedOutline" /></button>
-            </div>
-            <p v-if="!guardList.length" class="state">Nada por aquí.</p>
-            <button v-if="guardList.length > guardShown" class="ghost more" type="button" @click="guardShown += 60">
-              Ver más ({{ guardList.length - guardShown }})
-            </button>
-          </div>
-          <p class="fine">Los que permites a mano aparecen en Usables aunque una regla los proteja. Los IVs ocultos (todos a 15) nunca se usan.</p>
-        </section>
+            <template v-else>
+              <p v-if="sexNote" class="note"><IonIcon :icon="warningOutline" /> {{ sexNote }}</p>
 
-        <!-- ===== Lista de compras ===== -->
-        <section v-if="tree.crosses.length" class="panel shop">
-          <header class="panel-head">
-            <span class="step">3</span>
-            <div><small>Costes</small><h2>Lista de compras</h2></div>
-            <strong class="shop-total">{{ money(cost.total) }}</strong>
-          </header>
-          <p v-if="goal.alpha" class="note"><IonIcon :icon="sparklesOutline" /> Con alfa activado, pon en precios lo que cuestan las bases alfa.</p>
+              <ol v-if="view === 'pasos'" class="steps">
+                <li v-for="c in tree.crosses" :key="c.id" class="cross" :class="{ final: c.depth === 0 }">
+                  <div class="cross-head">
+                    <strong>{{ c.depth === 0 ? 'Cruce final' : `Paso ${c.step}` }}</strong>
+                    <small>{{ c.ivs.length }}×31{{ c.nature ? ` · ${natureName}` : '' }}</small>
+                    <span class="step-cost">{{ money(cost.perStep.get(c.step!) ?? 0) }}</span>
+                  </div>
+                  <div class="cross-row">
+                    <BreedNode :node="c.parents![0]" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
+                    <span class="op"><IonIcon :icon="addOutline" /></span>
+                    <BreedNode :node="c.parents![1]" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
+                    <span class="op"><IonIcon :icon="arrowForwardOutline" /></span>
+                    <BreedNode :node="c" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" :show-held="false" />
+                  </div>
+                </li>
+              </ol>
 
-          <div class="shop-grid">
-            <div class="shop-list">
-              <div v-for="g in costGroups" :key="g.id" class="shop-group">
-                <div class="shop-group-head"><span>{{ g.label }}</span><span>{{ money(g.total) }}</span></div>
-                <div v-for="l in g.lines" :key="l.key" class="shop-line">
-                  <span class="qty">{{ l.qty }}×</span>
-                  <span class="what"><strong>{{ l.label }}</strong><small>{{ l.detail }} · {{ money(l.unit) }} c/u</small></span>
-                  <span class="sum">{{ money(l.total) }}</span>
+              <div v-else-if="view === 'arbol'" class="tree-scroll">
+                <BreedTree :node="tree.root" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
+              </div>
+
+              <div v-else class="shop-list">
+                <div class="shop-top">
+                  <span>Total <strong>{{ money(cost.total) }}</strong></span>
+                  <button class="ghost" type="button" @click="pricesOpen = true"><IonIcon :icon="settingsOutline" /> Precios</button>
+                </div>
+                <p v-if="goal.alpha" class="note"><IonIcon :icon="sparklesOutline" /> Pon en Precios lo que cuestan las bases alfa.</p>
+                <div v-for="g in costGroups" :key="g.id" class="shop-group">
+                  <div class="shop-group-head"><span>{{ g.label }}</span><span>{{ money(g.total) }}</span></div>
+                  <div v-for="l in g.lines" :key="l.key" class="shop-line">
+                    <span class="qty">{{ l.qty }}×</span>
+                    <span class="what"><strong>{{ l.label }}</strong><small>{{ l.detail }} · {{ money(l.unit) }} c/u</small></span>
+                    <span class="sum">{{ money(l.total) }}</span>
+                  </div>
+                </div>
+
+                <div v-if="usedInPlan.length" class="shop-group">
+                  <div class="shop-group-head"><span>De tu caja (no se compran)</span><span>{{ usedInPlan.length }}</span></div>
+                  <div v-for="u in usedInPlan" :key="u.node.id" class="used-line">
+                    <span class="used-sex" :class="u.node.sex">{{ u.node.sex === 'f' ? '♀' : u.node.sex === 'm' ? '♂' : '·' }}</span>
+                    <span class="what"><strong>{{ u.node.owned!.label }}</strong><small>{{ u.node.owned!.where }}</small></span>
+                    <span class="pips-mini">
+                      <span v-for="st in STATS" :key="st.id" :class="{ on: u.node.ivs.includes(st.id) }">{{ st.short }}</span>
+                      <span v-if="u.node.nature" class="nat">{{ natureName }}</span>
+                    </span>
+                    <em class="used-step">{{ u.step ? `Paso ${u.step}` : '' }}</em>
+                    <button class="lock-btn" type="button" title="No usar este Pokémon" :aria-label="`No usar ${u.node.owned!.label}`" @click="toggleLock(u.node.owned!.key)">
+                      <IonIcon :icon="lockClosedOutline" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
+            </template>
+          </section>
+        </template>
 
-            <div class="prices">
-              <div class="prices-head">
-                <span><IonIcon :icon="pricetagOutline" /> Precios</span>
-                <button v-if="pricesEdited" class="ghost" type="button" @click="resetPrices"><IonIcon :icon="refreshOutline" /> Por defecto</button>
+        <!-- ================= MI CAJA ================= -->
+        <template v-else-if="tab === 'caja'">
+          <input ref="fileInput" class="hidden-input" type="file" accept=".zip,.json,application/zip,application/json" @change="importFile(($event.target as HTMLInputElement).files?.[0])" />
+
+          <section class="panel">
+            <header class="panel-head">
+              <h2>Tu caja</h2>
+              <template v-if="box">
+                <button class="ghost" type="button" @click="fileInput?.click()"><IonIcon :icon="cloudUploadOutline" /> Actualizar</button>
+                <button class="ghost icon-only" type="button" aria-label="Borrar caja" @click="clearBox"><IonIcon :icon="trashOutline" /></button>
+              </template>
+            </header>
+
+            <template v-if="!box">
+              <button
+                type="button" class="drop" :class="{ over: dragging }"
+                @click="fileInput?.click()" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop"
+              >
+                <IonIcon :icon="cloudUploadOutline" />
+                <strong>{{ importing ? 'Leyendo…' : 'Suelta aquí tu dump.zip' }}</strong>
+                <span>o toca para elegirlo</span>
+              </button>
+              <ol class="how">
+                <li>En PokeMMO: Ajustes › Utilidades › Exportar recursos modificables.</li>
+                <li>Marca solo <strong>Pokémon Poseído</strong>.</li>
+                <li>El archivo queda en la carpeta de PokeMMO: <code>dump\resources\dump.zip</code>.</li>
+              </ol>
+            </template>
+            <template v-else>
+              <div class="totals">
+                <span><strong>{{ boxStats.total }}</strong> Pokémon</span>
+                <span><strong>{{ boxStats.usable }}</strong> usables</span>
+                <span><strong>{{ boxStats.one }}</strong> con 1×31</span>
+                <span><strong>{{ boxStats.multi }}</strong> con 2–4×31</span>
+                <span><strong>{{ boxStats.ditto }}</strong> Ditto</span>
               </div>
-              <label v-for="f in PRICE_FIELDS" :key="f.key" class="price" :class="{ unused: priceUnused(f.key) }">
-                <span><strong>{{ f.label }}</strong><small>{{ f.hint }}</small></span>
-                <span class="money-in">
-                  <b>$</b>
-                  <input
-                    type="text" inputmode="numeric" :value="prices[f.key].toLocaleString('es-MX')"
-                    :aria-label="f.label" @change="setPrice(f.key, $event)"
-                  />
-                </span>
-              </label>
-              <p class="fine">Orientativos: mira el GTL antes de comprar. Se guardan en este dispositivo.</p>
-            </div>
-          </div>
-        </section>
+              <p class="fine">Exportación del {{ fmtDate(box.fileDate ?? box.importedAt) }}</p>
+            </template>
+            <p v-if="boxError" class="note bad"><IonIcon :icon="warningOutline" /> {{ boxError }}</p>
+            <p v-if="boxSaveWarning" class="note"><IonIcon :icon="warningOutline" /> No cupo en el almacenamiento: habrá que importarla otra vez al reabrir la app.</p>
+          </section>
 
-        <!-- ===== Proyectos ===== -->
-        <section class="panel projp">
-          <header class="panel-head">
-            <span class="step">6</span>
-            <div><small>Seguimiento</small><h2>Proyectos</h2></div>
-            <span v-if="projects.length" class="proj-count">{{ activeProjects }} en curso · {{ projects.length - activeProjects }} terminados</span>
-          </header>
-          <p v-if="!projects.length" class="empty-plan">
-            <IonIcon :icon="bookmarkOutline" />
-            <span>Guarda un plan con <strong>Guardar como proyecto</strong> y aquí podrás ir marcando cada cruce. Los Pokémon de tu caja que use quedan reservados para que otros planes no los gasten.</span>
-          </p>
-          <p v-if="projectsSaveFailed" class="note bad"><IonIcon :icon="warningOutline" /> No se pudieron guardar los proyectos en este dispositivo.</p>
-          <div class="proj-list">
-            <BreedProject
-              v-for="p in projects" :key="p.id" :project="p" :open="openProject === p.id"
-              @toggle-open="openProject = openProject === p.id ? null : p.id"
-              @toggle-step="(step) => toggleStep(p.id, step)"
-              @rename="(name) => renameProject(p.id, name)"
-              @remove="removeProject(p.id)"
-              @load="loadProjectGoal(p)"
-            />
-          </div>
-        </section>
+          <template v-if="box">
+            <section class="panel">
+              <header class="panel-head">
+                <h2>Qué no usar</h2>
+                <span class="head-count">{{ boxStats.protected }} de {{ boxStats.total }} apartados</span>
+                <button v-if="rulesEdited" class="ghost" type="button" @click="resetRules"><IonIcon :icon="refreshOutline" /> Restablecer</button>
+              </header>
+
+              <div class="rules">
+                <button class="switch" type="button" :aria-pressed="guardStore.rules.team" @click="guardStore.rules.team = !guardStore.rules.team">
+                  <span><strong>Equipo y cajas de combate</strong><small>Lo que llevas encima</small></span>
+                  <i :class="{ active: guardStore.rules.team }"><b /></i>
+                </button>
+                <button class="switch" type="button" :aria-pressed="guardStore.rules.shiny" @click="guardStore.rules.shiny = !guardStore.rules.shiny">
+                  <span><strong>Shinies</strong><small>No se usan para criar</small></span>
+                  <i :class="{ active: guardStore.rules.shiny }"><b /></i>
+                </button>
+                <button class="switch" type="button" :aria-pressed="guardStore.rules.alpha" :disabled="goal.alpha" @click="guardStore.rules.alpha = !guardStore.rules.alpha">
+                  <span><strong>Alfas</strong><small>{{ goal.alpha ? 'Tu objetivo es alfa: se usan' : 'Se guardan para crías alfa' }}</small></span>
+                  <i :class="{ active: guardStore.rules.alpha && !goal.alpha }"><b /></i>
+                </button>
+                <button class="switch" type="button" :aria-pressed="guardStore.rules.ditto" @click="guardStore.rules.ditto = !guardStore.rules.ditto">
+                  <span><strong>Ditto</strong><small>No usar ninguno de tus Ditto</small></span>
+                  <i :class="{ active: guardStore.rules.ditto }"><b /></i>
+                </button>
+                <button class="switch" type="button" :aria-pressed="guardStore.rules.noWaste" @click="guardStore.rules.noWaste = !guardStore.rules.noWaste">
+                  <span><strong>Sin desperdiciar IVs</strong><small>No gastar un 3×31 donde basta un 1×31</small></span>
+                  <i :class="{ active: guardStore.rules.noWaste }"><b /></i>
+                </button>
+                <div class="rule-seg">
+                  <span><strong>Nivel</strong><small>Los entrenados no se tocan</small></span>
+                  <div class="seg">
+                    <button v-for="l in levelRules" :key="l.v" type="button" :class="{ on: guardStore.rules.level === l.v }" @click="guardStore.rules.level = l.v">{{ l.label }}</button>
+                  </div>
+                </div>
+                <div class="rule-seg">
+                  <span><strong>Terminados</strong><small>Desde cuántos 31 no se tocan</small></span>
+                  <div class="seg four">
+                    <button v-for="t in thresholds" :key="t.v" type="button" :class="{ on: guardStore.rules.minPerfect === t.v }" @click="guardStore.rules.minPerfect = t.v">{{ t.label }}</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <header class="panel-head"><h2>Tus Pokémon</h2></header>
+              <div class="guard-tools">
+                <label class="search small">
+                  <IonIcon :icon="searchOutline" />
+                  <input v-model="guardQuery" type="search" placeholder="Buscar por nombre…" />
+                </label>
+                <div class="seg">
+                  <button type="button" :class="{ on: guardFilter === 'usables' }" @click="guardFilter = 'usables'">Usables</button>
+                  <button type="button" :class="{ on: guardFilter === 'protegidos' }" @click="guardFilter = 'protegidos'">Apartados</button>
+                  <button type="button" :class="{ on: guardFilter === 'plan' }" @click="guardFilter = 'plan'">En el plan</button>
+                </div>
+              </div>
+
+              <div class="mon-list">
+                <div v-for="r in guardList.slice(0, guardShown)" :key="r.mon.key" class="mon-row" :class="{ prot: !!r.reason, inplan: usedKeys.has(r.mon.key) }">
+                  <span class="used-sex" :class="r.mon.sex">{{ r.mon.sex === 'f' ? '♀' : r.mon.sex === 'm' ? '♂' : '·' }}</span>
+                  <span class="what">
+                    <strong>{{ r.mon.name }}<small v-if="r.mon.name !== r.mon.speciesName"> · {{ r.mon.speciesName }}</small></strong>
+                    <small>
+                      {{ r.mon.where }} · Nv. {{ r.mon.level }}<template v-if="r.mon.nature !== null"> · {{ NATURES[r.mon.nature].es }}</template>
+                      <template v-if="r.mon.alpha"> · alfa</template><template v-if="r.mon.shiny"> · shiny</template>
+                    </small>
+                  </span>
+                  <span class="pips-mini">
+                    <span v-for="(st, i) in STATS" :key="st.id" :class="{ on: r.mon.ivs[i] === 31 }">{{ r.mon.ivsHidden ? '?' : r.mon.ivs[i] }}</span>
+                  </span>
+                  <em class="reason">{{ r.reason ?? (usedKeys.has(r.mon.key) ? 'En el plan' : (guardStore.allowed.includes(r.mon.key) ? 'Permitido' : '')) }}</em>
+                  <button
+                    v-if="r.reason === 'IVs ocultos' || r.reason?.startsWith('Reservado')" class="lock-btn" type="button" disabled
+                    :title="r.reason === 'IVs ocultos' ? 'Sin IVs visibles no se puede usar' : 'Lo usa un proyecto en curso'"
+                  ><IonIcon :icon="r.reason === 'IVs ocultos' ? lockClosedOutline : bookmarkOutline" /></button>
+                  <button
+                    v-else-if="r.reason && r.reason !== 'Bloqueado por ti'" class="lock-btn allow" type="button"
+                    :title="`Permitir usar a ${r.mon.name}`" :aria-label="`Permitir ${r.mon.name}`" @click="toggleAllow(r.mon.key)"
+                  ><IonIcon :icon="lockOpenOutline" /></button>
+                  <button
+                    v-else class="lock-btn" :class="{ active: r.reason === 'Bloqueado por ti' }" type="button"
+                    :title="r.reason ? 'Volver a usar' : 'No usar'" :aria-label="`${r.reason ? 'Volver a usar' : 'No usar'} ${r.mon.name}`"
+                    @click="guardStore.allowed.includes(r.mon.key) ? toggleAllow(r.mon.key) : toggleLock(r.mon.key)"
+                  ><IonIcon :icon="r.reason ? lockOpenOutline : lockClosedOutline" /></button>
+                </div>
+                <p v-if="!guardList.length" class="state">Nada por aquí.</p>
+                <button v-if="guardList.length > guardShown" class="ghost more" type="button" @click="guardShown += 60">
+                  Ver más ({{ guardList.length - guardShown }})
+                </button>
+              </div>
+            </section>
+          </template>
+        </template>
+
+        <!-- ================= PROYECTOS ================= -->
+        <template v-else>
+          <section class="panel">
+            <header class="panel-head">
+              <h2>Proyectos</h2>
+              <span v-if="projects.length" class="head-count">{{ activeProjects }} en curso · {{ projects.length - activeProjects }} terminados</span>
+            </header>
+            <div v-if="!projects.length" class="empty-plan">
+              <IonIcon :icon="bookmarkOutline" />
+              <p>Todavía no has guardado ninguno. Arma un plan y pulsa <strong>Guardar proyecto</strong> para ir marcando cada cruce.</p>
+              <button class="ghost" type="button" @click="tab = 'plan'">Ir a Planificar</button>
+            </div>
+            <p v-if="projectsSaveFailed" class="note bad"><IonIcon :icon="warningOutline" /> No se pudieron guardar los proyectos en este dispositivo.</p>
+            <div class="proj-list">
+              <BreedProject
+                v-for="p in projects" :key="p.id" :project="p" :open="openProject === p.id"
+                @toggle-open="openProject = openProject === p.id ? null : p.id"
+                @toggle-step="(step) => toggleStep(p.id, step)"
+                @rename="(name) => renameProject(p.id, name)"
+                @remove="removeProject(p.id)"
+                @load="loadProjectGoal(p)"
+              />
+            </div>
+          </section>
+        </template>
       </div>
 
+      <!-- Precios -->
+      <IonModal :is-open="pricesOpen" :initial-breakpoint="0.9" :breakpoints="[0, 0.9]" @did-dismiss="pricesOpen = false">
+        <section class="picker prices-sheet">
+          <header>
+            <div><small>Compras</small><h3>Precios</h3></div>
+            <button type="button" aria-label="Cerrar" @click="pricesOpen = false"><IonIcon :icon="closeOutline" /></button>
+          </header>
+          <div class="prices">
+            <label v-for="f in PRICE_FIELDS" :key="f.key" class="price" :class="{ unused: priceUnused(f.key) }">
+              <span><strong>{{ f.label }}</strong><small>{{ f.hint }}</small></span>
+              <span class="money-in">
+                <b>$</b>
+                <input
+                  type="text" inputmode="numeric" :value="prices[f.key].toLocaleString('es-MX')"
+                  :aria-label="f.label" @change="setPrice(f.key, $event)"
+                />
+              </span>
+            </label>
+          </div>
+          <div class="prices-foot">
+            <span>Mira el GTL antes de comprar.</span>
+            <button v-if="pricesEdited" class="ghost" type="button" @click="resetPrices"><IonIcon :icon="refreshOutline" /> Restablecer</button>
+          </div>
+        </section>
+      </IonModal>
+
+      <!-- Especie -->
       <IonModal :is-open="pickerOpen" @did-dismiss="pickerOpen = false">
         <section class="picker">
           <header>
@@ -992,10 +1003,6 @@ const nextSteps = [
 .panel-head { display: flex; align-items: center; gap: 11px; margin-bottom: 14px; }
 .panel-head small { color: #f27fb8; font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
 .panel-head h2 { margin: 1px 0 0; font-size: 20px; }
-.step {
-  display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px;
-  color: #2a0a1c; font-weight: 800; background: linear-gradient(145deg, #ffb3d9, #f27fb8);
-}
 .ghost {
   display: inline-flex; align-items: center; gap: 5px; margin-left: auto; min-height: 36px; padding: 0 11px;
   border: 1px solid var(--pk-line); border-radius: 11px; color: var(--pk-dim); background: var(--pk-surface-2);
@@ -1091,22 +1098,8 @@ const nextSteps = [
 .metrics strong { font-size: 26px; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .metrics span { color: var(--pk-faint); font-size: 11px; }
 
-.pyramid { display: grid; gap: 7px; margin-top: 16px; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) 84px; align-items: center; gap: 8px; }
-.dots { display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 3px; }
-.dots span { width: 8px; height: 8px; flex: none; border-radius: 50%; background: color-mix(in srgb, #f27fb8 55%, var(--pk-surface-3)); }
-.dots span.top { width: 16px; height: 16px; background: #f27fb8; box-shadow: 0 0 0 4px color-mix(in srgb, #f27fb8 22%, transparent); }
-.dots em { margin-left: 3px; color: var(--pk-faint); font-size: 10px; font-style: normal; }
-.row small { color: var(--pk-faint); font-size: 10.5px; text-align: right; white-space: nowrap; }
 .fine { margin: 12px 0 0; color: var(--pk-faint); font-size: 11px; line-height: 1.45; }
 
-.soon { display: grid; gap: 8px; }
-.soon-item { display: flex; align-items: center; gap: 10px; padding: 9px; border: 1px dashed var(--pk-line); border-radius: 13px; opacity: .78; }
-.soon-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; color: var(--pk-dim); background: var(--pk-surface-2); }
-.soon-item div { display: flex; min-width: 0; flex: 1; flex-direction: column; }
-.soon-item strong { font-size: 12.5px; }
-.soon-item small { color: var(--pk-faint); font-size: 10.5px; line-height: 1.35; }
-.soon-item em { flex: none; color: var(--pk-faint); font-size: 10px; font-style: normal; font-weight: 700; }
 
 .picker { display: flex; height: 100%; flex-direction: column; padding: 18px 16px calc(14px + env(safe-area-inset-bottom)); color: var(--pk-text); background: var(--pk-bg); }
 .picker header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
@@ -1242,7 +1235,7 @@ html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-to
 .rule-seg > span { display: flex; flex: 1 1 180px; flex-direction: column; }
 .rule-seg strong { font-size: 13px; }
 .rule-seg small { color: var(--pk-faint); font-size: 11px; }
-.rule-seg .seg { flex: 1 1 280px; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--pk-surface); }
+.rule-seg .seg { flex: 1 1 280px; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--pk-surface); }
 .guard-tools { display: grid; gap: 8px; margin-top: 14px; }
 @media (min-width: 900px) { .guard-tools { grid-template-columns: 1fr 1fr; } }
 .search.small { min-height: 42px; }
@@ -1273,6 +1266,51 @@ html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-to
 .proj-count { margin-left: auto; color: var(--pk-faint); font-size: 11.5px; }
 .proj-list { display: grid; gap: 8px; }
 .projp .empty-plan { margin: 0; line-height: 1.45; }
+
+.tabs {
+  position: sticky; top: 6px; z-index: 5; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  margin-bottom: 14px; padding: 4px; border: 1px solid var(--pk-line); border-radius: 15px;
+  background: color-mix(in srgb, var(--pk-surface) 92%, transparent); backdrop-filter: blur(12px);
+}
+.tabs button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 8px;
+  border: 0; border-radius: 11px; color: var(--pk-dim); background: transparent; font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer;
+}
+.tabs button ion-icon { font-size: 17px; }
+.tabs button em { min-width: 20px; padding: 1px 6px; border-radius: 99px; color: var(--pk-dim); background: var(--pk-surface-3); font-size: 10.5px; font-style: normal; }
+.tabs button.on { color: #2a0a1c; background: linear-gradient(135deg, #ffb3d9, #f27fb8); }
+.tabs button.on em { color: #2a0a1c; background: rgba(255,255,255,.45); }
+@media (max-width: 420px) { .tabs button { font-size: 12px; gap: 4px; } .tabs button ion-icon { display: none; } }
+.panel + .panel { margin-top: 14px; }
+.panel-head { flex-wrap: wrap; }
+.head-count { margin-left: auto; color: var(--pk-faint); font-size: 11.5px; }
+.head-count + .ghost { margin-left: 8px; }
+.metrics { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.metrics .mine { background: color-mix(in srgb, var(--pk-ok) 12%, var(--pk-surface-2)) !important; }
+.summary .cost-big { margin-top: 12px; }
+.summary .note { margin-top: 8px; }
+.hint {
+  display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 10px; padding: 10px 12px; text-align: left;
+  border: 1px dashed #f27fb8; border-radius: 13px; color: var(--pk-text); background: color-mix(in srgb, #f27fb8 7%, var(--pk-surface-2));
+  font: inherit; cursor: pointer;
+}
+.hint ion-icon { flex: none; color: #f27fb8; font-size: 22px; }
+.hint span { display: flex; flex-direction: column; }
+.hint strong { font-size: 13px; }
+.hint small { color: var(--pk-faint); font-size: 11px; }
+.primary.block { justify-content: center; width: 100%; margin-top: 12px; }
+.primary:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+p.saved-msg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12px; }
+.view-seg { width: 330px; max-width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+@media (max-width: 560px) { .view-seg { width: 100%; margin-left: 0 !important; } }
+.shop-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 10px; }
+.shop-top span { color: var(--pk-dim); font-size: 13px; }
+.shop-top strong { margin-left: 4px; color: var(--pk-gold); font-size: 20px; font-variant-numeric: tabular-nums; }
+.shop-list .shop-group + .shop-group { margin-top: 14px; }
+.seg.four { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.prices-sheet .prices { border: 0; padding: 0; background: none; overflow-y: auto; }
+.prices-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; color: var(--pk-faint); font-size: 12px; }
+html.pk-light .shop-top strong { color: #8a5a00; }
 
 /* Modo claro: el rosa claro no se lee sobre fondo blanco. */
 html.pk-light .iv.on strong,

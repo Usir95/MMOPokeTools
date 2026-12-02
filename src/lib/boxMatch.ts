@@ -23,6 +23,8 @@ export interface GuardRules {
   shiny: boolean;
   alpha: boolean;         // se ignora si el objetivo es alfa
   noWaste: boolean;       // no usar Pokémon con más 31 de los que pide el hueco
+  ditto: boolean;         // ignorar todos los Ditto
+  level: 0 | 50 | 100;    // ignorar desde este nivel (0 = no ignorar)
 }
 
 export interface Guard {
@@ -35,7 +37,7 @@ export interface Guard {
   reserved?: Map<string, string>;
 }
 
-export const DEFAULT_RULES: GuardRules = { team: true, minPerfect: 5, shiny: true, alpha: true, noWaste: true };
+export const DEFAULT_RULES: GuardRules = { team: true, minPerfect: 5, shiny: true, alpha: true, noWaste: true, ditto: false, level: 100 };
 export const defaultGuard = (): Guard => ({ rules: { ...DEFAULT_RULES }, locked: new Set(), allowed: new Set() });
 
 /** Por qué un Pokémon no se usa, o null si se puede usar. */
@@ -50,6 +52,8 @@ export function protectedReason(m: BoxMon, alphaGoal: boolean, guard: Guard = de
   if (m.perfect.length >= r.minPerfect) return `Terminado (${m.perfect.length}×31)`;
   if (r.shiny && m.shiny) return 'Shiny';
   if (r.alpha && m.alpha && !alphaGoal) return 'Alfa';
+  if (r.ditto && m.speciesId === DITTO_ID) return 'Ditto';
+  if (r.level && m.level >= r.level) return `Nivel ${m.level}`;
   return null;
 }
 
