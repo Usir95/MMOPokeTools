@@ -111,7 +111,7 @@ export function computeCost(
     for (const p of c.parents!) {
       if (p.held?.type === 'recio') cost += prices.recio;
       if (p.held?.type === 'piedra') cost += prices.piedra;
-      if (!p.parents) cost += leafPrice(p);
+      if (!p.parents && !p.owned) cost += leafPrice(p);
     }
     perStep.set(c.step!, cost);
   }

@@ -4,20 +4,27 @@ import { IonPage, IonContent, IonIcon, IonModal, IonSpinner } from '@ionic/vue';
 import {
   eggOutline, searchOutline, closeOutline, chevronDownOutline, checkmarkOutline,
   refreshOutline, gitNetworkOutline, fileTrayFullOutline, lockClosedOutline,
-  warningOutline, sparklesOutline, maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline,
+  warningOutline, sparklesOutline, maleOutline, femaleOutline, listOutline, addOutline, arrowForwardOutline, pricetagOutline, cloudUploadOutline, trashOutline, shieldCheckmarkOutline,
 } from 'ionicons/icons';
 import ModuleHero from '@/components/ModuleHero.vue';
 import BreedNode from '@/components/BreedNode.vue';
 import BreedTree from '@/components/BreedTree.vue';
-import { buildTree, statShort as short } from '@/lib/breedingTree';
-import { computeCost, DEFAULT_PRICES, PRICE_FIELDS, money, type Prices } from '@/lib/breedingCost';
+import { statShort as short } from '@/lib/breedingTree';
+import { bestPlan } from '@/lib/breedingPlan';
+import { readExport, type BoxData } from '@/lib/boxImport';
+import { prepareMatcher, protectedReason, DITTO_ID } from '@/lib/boxMatch';
+import { DEFAULT_PRICES, PRICE_FIELDS, money, type Prices } from '@/lib/breedingCost';
 import {
   STATS, NATURES, NATURE_BY_ID, EGG_GROUP_ES, PRESETS, treeSize, type StatId,
 } from '@/data/breeding';
 
 /* ---- objetivo guardado ------------------------------------------------ */
 
-interface Species { id: number; name: string; eggGroups: string[]; genderRate: number }
+interface Species {
+  id: number; name: string; eggGroups: string[]; genderRate: number;
+  /** Familia evolutiva y especies de sus grupos huevo (para buscar en tu caja). */
+  family?: number[]; groupIds?: number[];
+}
 interface Goal {
   species: Species | null;
   ivs: StatId[];
@@ -154,21 +161,56 @@ function openPicker() {
   void loadDex();
 }
 
+interface SpeciesJson {
+  names: { name: string; language: { name: string } }[];
+  egg_groups: { name: string }[];
+  gender_rate: number;
+  evolution_chain: { url: string };
+}
+interface ChainLink { species: { url: string }; evolves_to: ChainLink[] }
+const idFromUrl = (u: string) => Number(u.split('/').filter(Boolean).pop());
+
+/** Familia evolutiva y especies compatibles (Gen I–V), para buscar en tu caja. */
+async function breedData(s: SpeciesJson): Promise<{ family: number[]; groupIds: number[] }> {
+  const chain = await fetch(s.evolution_chain.url).then((r) => r.json()) as { chain: ChainLink };
+  const family: number[] = [];
+  const walk = (l: ChainLink) => { family.push(idFromUrl(l.species.url)); l.evolves_to.forEach(walk); };
+  walk(chain.chain);
+  const groups = await Promise.all(s.egg_groups
+    .filter((g) => g.name !== 'no-eggs')
+    .map((g) => fetch(`https://pokeapi.co/api/v2/egg-group/${g.name}`).then((r) => r.json()) as Promise<{ pokemon_species: { url: string }[] }>));
+  const groupIds = [...new Set(groups.flatMap((g) => g.pokemon_species.map((p) => idFromUrl(p.url))))].filter((id) => id <= 649);
+  return { family, groupIds };
+}
+
+/** Objetivos guardados antes del paso 4 no traen familia ni grupos: se completan al tener caja. */
+const speciesDataState = ref<'idle' | 'loading' | 'error'>('idle');
+async function ensureBreedData() {
+  const sp = goal.value.species;
+  if (!sp || (sp.family && sp.groupIds) || speciesDataState.value === 'loading') return;
+  speciesDataState.value = 'loading';
+  try {
+    const s = await fetch(`https://pokeapi.co/api/v2/pokemon-species/${sp.id}`).then((r) => r.json()) as SpeciesJson;
+    const data = await breedData(s);
+    if (goal.value.species?.id === sp.id) goal.value.species = { ...goal.value.species, ...data };
+    speciesDataState.value = 'idle';
+  } catch {
+    speciesDataState.value = 'error';
+  }
+}
+
 async function pick(entry: DexEntry) {
   picking.value = entry.id;
   try {
     const res = await fetch(`https://pokeapi.co/api/v2/pokemon-species/${entry.id}`);
     if (!res.ok) throw new Error('species');
-    const s = await res.json() as {
-      names: { name: string; language: { name: string } }[];
-      egg_groups: { name: string }[];
-      gender_rate: number;
-    };
+    const s = await res.json() as SpeciesJson;
     goal.value.species = {
       id: entry.id,
       name: s.names.find((n) => n.language.name === 'es')?.name ?? pretty(entry.name),
       eggGroups: s.egg_groups.map((g) => g.name),
       genderRate: s.gender_rate,
+      ...(await breedData(s)),
     };
     pickerOpen.value = false;
     query.value = '';
@@ -190,12 +232,7 @@ const eggGroupText = computed(() =>
 
 /** Hay papeles ♀/♂ si la especie tiene hembras (las solo-hembra cruzan con machos de su grupo). */
 const gendered = computed(() => genderRate.value > 0);
-const tree = computed(() => buildTree({
-  ivs: goal.value.ivs,
-  nature: !!nature.value,
-  sex: gendered.value && goal.value.gender !== 'any' ? goal.value.gender : null,
-  gendered: gendered.value,
-}));
+const tree = computed(() => plan.value.tree);
 const view = ref<'pasos' | 'arbol'>('pasos');
 const speciesName = computed(() => goal.value.species?.name ?? 'Pokémon');
 const natureName = computed(() => nature.value?.es ?? '');
@@ -241,9 +278,96 @@ function setPrice(k: keyof Prices, e: Event) {
   prices.value[k] = Number.isFinite(v) ? v : 0;
 }
 
-const cost = computed(() => computeCost(tree.value, prices.value, {
-  species: speciesName.value, natureName: natureName.value, genderRate: genderRate.value,
-}));
+/* ---- mi caja (paso 4) ------------------------------------------------ */
+
+const BOX_KEY = 'pokeapp.breeding.box';
+function loadBox(): BoxData | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BOX_KEY) || 'null') as BoxData | null;
+    return raw && Array.isArray(raw.mons) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+const box = ref<BoxData | null>(loadBox());
+const boxError = ref('');
+const boxSaveWarning = ref(false);
+const importing = ref(false);
+const dragging = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
+
+async function importFile(file: File | undefined) {
+  if (!file) return;
+  importing.value = true;
+  boxError.value = '';
+  try {
+    box.value = await readExport(file);
+    try {
+      localStorage.setItem(BOX_KEY, JSON.stringify(box.value));
+      boxSaveWarning.value = false;
+    } catch {
+      boxSaveWarning.value = true; // la caja sirve en esta sesión aunque no quepa en el almacenamiento
+    }
+    void ensureBreedData();
+  } catch (e) {
+    boxError.value = e instanceof Error ? e.message : 'No se pudo leer el archivo.';
+  } finally {
+    importing.value = false;
+    if (fileInput.value) fileInput.value.value = '';
+  }
+}
+const onDrop = (e: DragEvent) => { dragging.value = false; void importFile(e.dataTransfer?.files[0]); };
+function clearBox() {
+  box.value = null;
+  try { localStorage.removeItem(BOX_KEY); } catch { /* sin almacenamiento */ }
+}
+watch(() => goal.value.species?.id, () => { if (box.value) void ensureBreedData(); }, { immediate: true });
+
+const boxStats = computed(() => {
+  const mons = box.value?.mons ?? [];
+  const usable = mons.filter((m) => !protectedReason(m, goal.value.alpha));
+  return {
+    total: mons.length,
+    usable: usable.length,
+    protected: mons.length - usable.length,
+    ditto: mons.filter((m) => m.speciesId === DITTO_ID).length,
+    one: mons.filter((m) => m.perfect.length === 1).length,
+    multi: mons.filter((m) => m.perfect.length >= 2 && m.perfect.length <= 4).length,
+  };
+});
+
+const matcher = computed(() => {
+  const sp = goal.value.species;
+  if (!box.value || !sp?.family || !sp.groupIds) return null;
+  return prepareMatcher(box.value.mons, {
+    familyIds: sp.family,
+    groupIds: sp.groupIds,
+    nature: nature.value ? NATURES.indexOf(nature.value) : null,
+    alphaGoal: goal.value.alpha,
+    gendered: gendered.value,
+  });
+});
+
+const plan = computed(() => bestPlan(
+  {
+    ivs: goal.value.ivs,
+    nature: !!nature.value,
+    sex: gendered.value && goal.value.gender !== 'any' ? goal.value.gender : null,
+    gendered: gendered.value,
+  },
+  prices.value,
+  { species: speciesName.value, natureName: natureName.value, genderRate: genderRate.value },
+  matcher.value,
+));
+const cost = computed(() => plan.value.cost);
+
+/** Pokémon de tu caja que entran en el plan, con el paso en el que se usan. */
+const usedInPlan = computed(() => {
+  const stepOf = new Map<number, number>();
+  for (const c of tree.value.crosses) for (const p of c.parents!) stepOf.set(p.id, c.step!);
+  return tree.value.owned.map((n) => ({ node: n, step: stepOf.get(n.id) ?? null }));
+});
+const fmtDate = (ts: number | null) => (ts ? new Date(ts).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const groupLabel = { bases: 'Pokémon base', objetos: 'Objetos', guarderia: 'Guardería' } as const;
 const costGroups = computed(() => (['bases', 'objetos', 'guarderia'] as const)
   .map((g) => ({ id: g, label: groupLabel[g], total: cost.value.byGroup[g], lines: cost.value.lines.filter((l) => l.group === g) }))
@@ -260,7 +384,6 @@ const priceUnused = (k: keyof Prices) => {
 };
 
 const nextSteps = [
-  { n: 4, icon: fileTrayFullOutline, title: 'Mi caja', text: 'Importa tus Pokémon del juego y aprovecha los que ya tienes.' },
   { n: 5, icon: lockClosedOutline, title: 'Protegidos', text: 'Tus Pokémon terminados nunca se usan como reproductores.' },
 ];
 </script>
@@ -370,9 +493,12 @@ const nextSteps = [
               </p>
 
               <div class="metrics">
-                <div><strong>{{ size.bases }}</strong><span>Pokémon base</span></div>
-                <div><strong>{{ size.breeds }}</strong><span>Cruces</span></div>
+                <div><strong>{{ tree.crosses.length ? tree.leaves.length : size.bases }}</strong><span>A conseguir</span></div>
+                <div><strong>{{ tree.crosses.length }}</strong><span>Cruces</span></div>
               </div>
+              <p v-if="tree.owned.length" class="saving">
+                <IonIcon :icon="fileTrayFullOutline" /> Usa {{ tree.owned.length }} de tu caja y ahorra <strong>{{ money(plan.baseline.total - cost.total) }}</strong>
+              </p>
               <div class="cost-big">
                 <span>Coste estimado</span>
                 <strong>{{ money(cost.total) }}</strong>
@@ -387,7 +513,7 @@ const nextSteps = [
                   <small>{{ row.label }}</small>
                 </div>
               </div>
-              <p class="fine">Cuenta máxima, sin usar tu caja. En el paso 4 bajará con los Pokémon que ya tengas.</p>
+              <p class="fine">La pirámide es el árbol completo, sin contar los Pokémon de tu caja.</p>
             </section>
 
             <section class="panel soon">
@@ -425,6 +551,7 @@ const nextSteps = [
           <template v-else>
             <div class="totals">
               <span><strong>{{ tree.leaves.length }}</strong> a conseguir</span>
+              <span v-if="tree.owned.length" class="mine-total"><strong>{{ tree.owned.length }}</strong> tuyos</span>
               <span><strong>{{ tree.crosses.length }}</strong> cruces</span>
               <span><strong>{{ recioTotal }}</strong> Recios</span>
               <span v-if="tree.piedras"><strong>{{ tree.piedras }}</strong> Piedraeterna</span>
@@ -455,6 +582,71 @@ const nextSteps = [
             <div v-else class="tree-scroll">
               <BreedTree :node="tree.root" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
             </div>
+          </template>
+        </section>
+
+
+        <!-- ===== Mi caja ===== -->
+        <section class="panel boxp">
+          <header class="panel-head">
+            <span class="step">4</span>
+            <div><small>Tus Pokémon</small><h2>Mi caja</h2></div>
+            <template v-if="box">
+              <button class="ghost" type="button" @click="fileInput?.click()"><IonIcon :icon="cloudUploadOutline" /> Actualizar</button>
+              <button class="ghost icon-only" type="button" aria-label="Borrar caja" @click="clearBox"><IonIcon :icon="trashOutline" /></button>
+            </template>
+          </header>
+          <input ref="fileInput" class="hidden-input" type="file" accept=".zip,.json,application/zip,application/json" @change="importFile(($event.target as HTMLInputElement).files?.[0])" />
+
+          <button
+            v-if="!box" type="button" class="drop" :class="{ over: dragging }"
+            @click="fileInput?.click()" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop"
+          >
+            <IonIcon :icon="cloudUploadOutline" />
+            <strong>{{ importing ? 'Leyendo…' : 'Suelta aquí tu dump.zip' }}</strong>
+            <span>o toca para elegirlo · también vale data/monsters.json</span>
+          </button>
+          <ol v-if="!box" class="how">
+            <li>En PokeMMO: Ajustes › Utilidades › Exportar recursos modificables.</li>
+            <li>Marca solo <strong>Pokémon Poseído</strong> y acepta.</li>
+            <li>El archivo queda en la carpeta de PokeMMO, en <code>dump\resources\dump.zip</code>.</li>
+          </ol>
+          <p v-if="boxError" class="note bad"><IonIcon :icon="warningOutline" /> {{ boxError }}</p>
+
+          <template v-if="box">
+            <div class="totals">
+              <span><strong>{{ boxStats.total }}</strong> Pokémon</span>
+              <span><strong>{{ boxStats.one }}</strong> con 1×31</span>
+              <span><strong>{{ boxStats.multi }}</strong> con 2–4×31</span>
+              <span><strong>{{ boxStats.ditto }}</strong> Ditto</span>
+            </div>
+            <p class="fine">Importada: {{ fmtDate(box.importedAt) }}<template v-if="box.fileDate"> · Exportación: {{ fmtDate(box.fileDate) }}</template> · Se guarda solo en este dispositivo</p>
+            <p v-if="boxSaveWarning" class="note"><IonIcon :icon="warningOutline" /> No cupo en el almacenamiento: tendrás que importarla otra vez al reabrir la app.</p>
+            <p class="note guard">
+              <IonIcon :icon="shieldCheckmarkOutline" />
+              {{ boxStats.protected }} no se usan nunca: equipo, cajas de combate, 5×31 o más, shinies, alfas e IVs ocultos. En el paso 5 podrás ajustarlo.
+            </p>
+
+            <p v-if="!goal.species" class="note">Elige una especie para buscar en tu caja.</p>
+            <p v-else-if="speciesDataState === 'loading'" class="note"><IonSpinner name="dots" /> Buscando la familia y los grupos huevo de {{ goal.species.name }}…</p>
+            <p v-else-if="speciesDataState === 'error'" class="note bad">
+              <IonIcon :icon="warningOutline" /> No se pudo consultar PokéAPI.
+              <button class="link" type="button" @click="speciesDataState = 'idle'; ensureBreedData()">Reintentar</button>
+            </p>
+
+            <div v-if="usedInPlan.length" class="used">
+              <div class="shop-group-head"><span>Entran en el plan</span><span>{{ usedInPlan.length }}</span></div>
+              <div v-for="u in usedInPlan" :key="u.node.id" class="used-line">
+                <span class="used-sex" :class="u.node.sex">{{ u.node.sex === 'f' ? '♀' : u.node.sex === 'm' ? '♂' : '·' }}</span>
+                <span class="what"><strong>{{ u.node.owned!.label }}</strong><small>{{ u.node.owned!.where }}</small></span>
+                <span class="pips-mini">
+                  <span v-for="st in STATS" :key="st.id" :class="{ on: u.node.ivs.includes(st.id) }">{{ st.short }}</span>
+                  <span v-if="u.node.nature" class="nat">{{ natureName }}</span>
+                </span>
+                <em class="used-step">{{ u.step ? `Paso ${u.step}` : '' }}</em>
+              </div>
+            </div>
+            <p v-else-if="matcher && tree.crosses.length" class="note">Nada de tu caja encaja en este plan sin desperdiciar IVs.</p>
           </template>
         </section>
 
@@ -748,6 +940,43 @@ const nextSteps = [
 .money-in input { width: 100%; min-width: 0; height: 40px; border: 0; outline: 0; color: var(--pk-text); background: transparent; font: inherit; font-size: 16px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .money-in:focus-within { border-color: #f27fb8; }
 html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-total { color: #8a5a00; }
+
+.saving { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; padding: 8px 11px; border-radius: 11px; color: var(--pk-dim); font-size: 12px; background: color-mix(in srgb, var(--pk-ok) 12%, var(--pk-surface-2)); }
+.saving ion-icon { color: var(--pk-ok); }
+.saving strong { color: var(--pk-ok); }
+.mine-total { background: color-mix(in srgb, var(--pk-ok) 14%, var(--pk-surface-2)) !important; }
+.boxp { margin-top: 14px; }
+.ghost.icon-only { margin-left: 6px; padding: 0 10px; }
+.hidden-input { display: none; }
+.drop {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 26px 14px;
+  border: 2px dashed var(--pk-line); border-radius: 16px; color: var(--pk-dim); background: var(--pk-surface-2);
+  font: inherit; cursor: pointer; transition: border-color .15s, background .15s;
+}
+.drop ion-icon { color: #f27fb8; font-size: 30px; }
+.drop strong { color: var(--pk-text); font-size: 15px; }
+.drop span { font-size: 12px; }
+.drop.over, .drop:hover { border-color: #f27fb8; background: color-mix(in srgb, #f27fb8 8%, var(--pk-surface-2)); }
+.how { margin: 12px 0 0; padding-left: 20px; color: var(--pk-dim); font-size: 12.5px; line-height: 1.6; }
+.how code { padding: 1px 5px; border-radius: 5px; background: var(--pk-surface-3); font-size: 11.5px; }
+.note.guard { background: color-mix(in srgb, var(--pk-ok) 9%, var(--pk-surface-2)); }
+.note.guard ion-icon { color: var(--pk-ok); }
+.link { padding: 0; border: 0; color: #f27fb8; background: none; font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
+.used { margin-top: 12px; }
+.used-line { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--pk-ok) 40%, var(--pk-line)); border-radius: 11px; background: color-mix(in srgb, var(--pk-ok) 7%, var(--pk-surface-2)); }
+.used-line + .used-line { margin-top: 5px; }
+.used-sex { font-size: 15px; font-weight: 800; text-align: center; }
+.used-sex.f { color: #f27fb8; } .used-sex.m { color: #5aa6ff; }
+.pips-mini { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
+.pips-mini span { min-width: 22px; padding: 1px 0; border-radius: 4px; text-align: center; font-size: 8.5px; font-weight: 800; color: var(--pk-faint); background: var(--pk-surface-3); opacity: .5; }
+.pips-mini span.on { color: #2a0a1c; background: #f6a5cc; opacity: 1; }
+.pips-mini span.nat { padding: 1px 5px; color: #10261a; background: #7fe0a8; opacity: 1; }
+.used-step { min-width: 52px; color: var(--pk-faint); font-size: 10.5px; font-style: normal; font-weight: 700; text-align: right; }
+@media (max-width: 560px) {
+  .used-line { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .pips-mini { grid-column: 2 / -1; justify-content: flex-start; }
+  .used-step { grid-row: 1; grid-column: 3; }
+}
 
 /* Modo claro: el rosa claro no se lee sobre fondo blanco. */
 html.pk-light .iv.on strong,

@@ -14,19 +14,20 @@ const props = withDefaults(defineProps<{
 }>(), { showHeld: true, compact: false });
 
 const isLeaf = computed(() => !props.node.parents);
-const title = computed(() => (props.node.anySpecies ? 'De su grupo' : props.species));
-const sub = computed(() => (props.node.anySpecies ? props.eggGroups : ''));
+const title = computed(() => props.node.owned?.label ?? (props.node.anySpecies ? 'De su grupo' : props.species));
+const sub = computed(() => props.node.owned?.where ?? (props.node.anySpecies ? props.eggGroups : ''));
 const sexIcon = computed(() => (props.node.sex === 'f' ? '♀' : props.node.sex === 'm' ? '♂' : ''));
 </script>
 
 <template>
-  <div class="bn" :class="{ leaf: isLeaf, compact, root: node.depth === 0 }">
+  <div class="bn" :class="{ leaf: isLeaf && !node.owned, owned: !!node.owned, compact, root: node.depth === 0 }">
     <div class="top">
       <span class="who">
         <b v-if="sexIcon" class="sex" :class="node.sex">{{ sexIcon }}</b>
         <strong>{{ title }}</strong>
       </span>
-      <em v-if="isLeaf" class="badge buy">Conseguir</em>
+      <em v-if="node.owned" class="badge mine">Tuyo</em>
+      <em v-else-if="isLeaf" class="badge buy">Conseguir</em>
       <em v-else class="badge step">{{ node.depth === 0 ? 'Final' : `Paso ${node.step}` }}</em>
     </div>
     <small v-if="sub" class="sub">{{ sub }}</small>
@@ -55,6 +56,8 @@ const sexIcon = computed(() => (props.node.sex === 'f' ? '♀' : props.node.sex 
 .sex.m { color: #5aa6ff; }
 .badge { flex: none; padding: 2px 6px; border-radius: 99px; font-size: 9px; font-style: normal; font-weight: 800; white-space: nowrap; }
 .badge.buy { color: var(--pk-dim); background: var(--pk-surface-3); }
+.badge.mine { color: #062014; background: #6fdca0; }
+.bn.owned { border-color: color-mix(in srgb, var(--pk-ok) 55%, var(--pk-line)); background: color-mix(in srgb, var(--pk-ok) 10%, var(--pk-surface-2)); }
 .badge.step { color: #2a0a1c; background: #f6a5cc; }
 .sub { display: block; margin-top: 1px; overflow: hidden; color: var(--pk-faint); font-size: 10px; white-space: nowrap; text-overflow: ellipsis; }
 .pips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 7px; }
