@@ -1,6 +1,6 @@
 {
   "name": "pokeapp",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
   "description": "PokeTools: herramientas para PokeMMO",
   "type": "module",
@@ -13,12 +13,16 @@
     "android:debug": "npm run android:sync && cd android && gradlew.bat assembleDebug",
     "android:open": "cap open android",
     "pc:start": "npm run build && electron .",
-    "pc:build": "npm run build && node scripts/build-pc.mjs"
+    "pc:build": "npm run build && node scripts/build-pc.mjs",
+    "android:release": "npm run android:sync && cd android && gradlew.bat assembleRelease",
+    "pc:installer": "electron-builder --win nsis --x64 --prepackaged release/PokeTools-win32-x64 --publish never"
   },
   "dependencies": {
     "@capacitor/android": "^8.4.2",
     "@capacitor/app": "^8.1.1",
     "@capacitor/core": "^8.4.2",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3",
     "@ionic/vue": "^8.4.0",
     "@ionic/vue-router": "^8.4.0",
     "fflate": "^0.8.2",
@@ -31,9 +35,32 @@
     "@electron/packager": "^20.3.1",
     "@vitejs/plugin-vue": "^5.2.1",
     "electron": "^45.3.4",
+    "electron-builder": "^26.18.0",
     "resedit": "^3.1.1",
     "typescript": "^5.7.2",
     "vite": "^6.0.7",
     "vue-tsc": "^2.2.0"
+  },
+  "author": "Osiris",
+  "build": {
+    "appId": "com.poketools.app",
+    "productName": "PokeTools",
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "icon": "electron/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PokeTools",
+      "artifactName": "PokeTools-Setup-${version}.exe",
+      "installerIcon": "electron/icon.ico",
+      "uninstallerIcon": "electron/icon.ico"
+    }
   }
 }
