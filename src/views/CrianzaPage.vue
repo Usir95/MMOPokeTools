@@ -21,6 +21,9 @@ import { loadProjects, saveProjects, reservations, snapshot, projectCrosses, pen
 import { speciesList, getSpecies, getChain, eggGroupMembers } from '@/lib/dex';
 import { DEFAULT_PRICES, PRICE_FIELDS, money, computeCost, type Prices } from '@/lib/breedingCost';
 import type { PlanResult } from '@/lib/breedingPlan';
+import { describeCross, roleOf, usedInMap } from '@/lib/breedingText';
+import { leafUnitPrice } from '@/lib/breedingCost';
+import type { TreeNode } from '@/lib/breedingTree';
 import {
   STATS, NATURES, NATURE_BY_ID, EGG_GROUP_ES, PRESETS, type StatId,
 } from '@/data/breeding';
@@ -387,6 +390,9 @@ const plan = computed(() => bestPlan(
   matcher.value,
 ));
 const cost = computed(() => plan.value.cost);
+const planUsedIn = computed(() => usedInMap(plan.value.tree.root));
+const textCtx = computed(() => ({ species: speciesName.value, eggGroups: eggGroupText.value, natureName: natureName.value }));
+const leafPrice = (n: TreeNode) => (!n.parents && !n.owned ? leafUnitPrice(n, prices.value) : undefined);
 
 
 
@@ -861,12 +867,13 @@ const priceUnused = (k: keyof Prices) => {
                     <small>{{ c.ivs.length }}×31{{ c.nature ? ` · ${natureName}` : '' }}</small>
                     <span class="step-cost">{{ money(cost.perStep.get(c.step!) ?? 0) }}</span>
                   </div>
+                  <p class="instr">{{ describeCross(c, textCtx) }}</p>
                   <div class="cross-row">
-                    <BreedNode :node="c.parents![0]" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
+                    <BreedNode :node="c.parents![0]" :role="roleOf(c.parents![0], 0)" :price="leafPrice(c.parents![0])" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
                     <span class="op"><IonIcon :icon="addOutline" /></span>
-                    <BreedNode :node="c.parents![1]" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
+                    <BreedNode :node="c.parents![1]" :role="roleOf(c.parents![1], 1)" :price="leafPrice(c.parents![1])" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" />
                     <span class="op"><IonIcon :icon="arrowForwardOutline" /></span>
-                    <BreedNode :node="c" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" :show-held="false" />
+                    <BreedNode :node="c" role="Resultado" :used-in="planUsedIn.get(c.id)" :species="speciesName" :nature-name="natureName" :egg-groups="eggGroupText" :show-held="false" />
                   </div>
                 </li>
               </ol>
@@ -1116,6 +1123,7 @@ const priceUnused = (k: keyof Prices) => {
                 @remove="removeProject(p.id)"
                 @load="loadProjectGoal(p)"
                 :busy="recalcBusy === p.id"
+                :prices="prices"
                 @recalc="startRecalc(p)"
               />
             </div>
@@ -1655,6 +1663,7 @@ html.pk-light .panel-head small,
 html.pk-light .picker header small { color: #c2337b; }
 
 /* Aviso de caja importada */
+.instr { margin: 6px 0 8px; color: var(--pk-dim); font-size: 12.5px; line-height: 1.4; }
 .import-ok { display: flex; align-items: flex-start; gap: 11px; margin-top: 12px; padding: 12px; border: 1px solid color-mix(in srgb, #43d68a 45%, var(--pk-line)); border-radius: 14px; background: color-mix(in srgb, #43d68a 10%, var(--pk-surface)); }
 .import-ok > ion-icon { flex: none; font-size: 22px; color: #43d68a; }
 .import-ok > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }

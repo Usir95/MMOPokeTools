@@ -3,13 +3,16 @@ import { computed, ref } from 'vue';
 import { IonIcon } from '@ionic/vue';
 import {
   checkmarkOutline, chevronDownOutline, trashOutline, createOutline, arrowForwardOutline,
-  addOutline, trophyOutline, openOutline, refreshOutline,
+  addOutline, trophyOutline, openOutline, refreshOutline, lockClosedOutline,
 } from 'ionicons/icons';
+import { describeCross, roleOf, usedInMap } from '@/lib/breedingText';
+import { leafUnitPrice, type Prices } from '@/lib/breedingCost';
+import type { TreeNode } from '@/lib/breedingTree';
 import BreedNode from '@/components/BreedNode.vue';
 import { projectCrosses, projectOwned, type Project } from '@/lib/breedingProjects';
 import { money } from '@/lib/breedingCost';
 
-const props = defineProps<{ project: Project; open: boolean; busy?: boolean }>();
+const props = defineProps<{ project: Project; open: boolean; busy?: boolean; prices?: Prices }>();
 const emit = defineEmits<{
   toggleOpen: [];
   toggleStep: [step: number];
@@ -27,6 +30,11 @@ const progress = computed(() => (crosses.value.length ? done.value.size / crosse
 const next = computed(() => crosses.value.find((c) => !done.value.has(c.step!)
   && c.parents!.every((p) => !p.parents || done.value.has(p.step!))) ?? null);
 const blocked = (c: (typeof crosses.value)[number]) => c.parents!.some((p) => p.parents && !done.value.has(p.step!));
+/** Paso que hay que terminar antes (el primero que falta). */
+const waitFor = (c: (typeof crosses.value)[number]) => c.parents!.find((p) => p.parents && !done.value.has(p.step!))?.step ?? null;
+const usedIn = computed(() => usedInMap(props.project.root));
+const ctx = computed(() => ({ species: props.project.speciesName, eggGroups: props.project.eggGroups, natureName: props.project.natureName }));
+const priceOf = (n: TreeNode) => (props.prices && !n.parents && !n.owned ? leafUnitPrice(n, props.prices) : undefined);
 
 const showDone = ref(false);
 const editing = ref(false);
@@ -109,14 +117,16 @@ const fmt = (ts: number) => new Date(ts).toLocaleDateString('es-MX', { day: 'num
               ><IonIcon v-if="done.has(c.step!)" :icon="checkmarkOutline" /></button>
               <strong>{{ c.depth === 0 ? 'Cruce final' : `Paso ${c.step}` }}</strong>
               <small>{{ c.ivs.length }}×31{{ c.nature ? ` · ${project.natureName}` : '' }}</small>
-              <em v-if="blocked(c) && !done.has(c.step!)">Faltan pasos anteriores</em>
+              <span v-if="next?.id === c.id" class="now-tag">Toca ahora</span>
+              <em v-if="blocked(c) && !done.has(c.step!)"><IonIcon :icon="lockClosedOutline" /> Primero el paso {{ waitFor(c) }}</em>
             </div>
+            <p v-if="!done.has(c.step!)" class="instr">{{ describeCross(c, ctx) }}</p>
             <div v-if="!done.has(c.step!)" class="cross-row">
-              <BreedNode :node="c.parents![0]" :species="project.speciesName" :nature-name="project.natureName" :egg-groups="project.eggGroups" compact />
+              <BreedNode :node="c.parents![0]" :role="roleOf(c.parents![0], 0)" :price="priceOf(c.parents![0])" :species="project.speciesName" :nature-name="project.natureName" :egg-groups="project.eggGroups" compact />
               <span class="op"><IonIcon :icon="addOutline" /></span>
-              <BreedNode :node="c.parents![1]" :species="project.speciesName" :nature-name="project.natureName" :egg-groups="project.eggGroups" compact />
+              <BreedNode :node="c.parents![1]" :role="roleOf(c.parents![1], 1)" :price="priceOf(c.parents![1])" :species="project.speciesName" :nature-name="project.natureName" :egg-groups="project.eggGroups" compact />
               <span class="op"><IonIcon :icon="arrowForwardOutline" /></span>
-              <BreedNode :node="c" :species="project.speciesName" :nature-name="project.natureName" :egg-groups="project.eggGroups" :show-held="false" compact />
+              <BreedNode :node="c" role="Resultado" :used-in="usedIn.get(c.id)" :species="project.speciesName" :nature-name="project.natureName" :egg-groups="project.eggGroups" :show-held="false" compact />
             </div>
           </li>
         </template>
@@ -161,12 +171,15 @@ const fmt = (ts: number) => new Date(ts).toLocaleDateString('es-MX', { day: 'num
 .psteps { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
 .pstep { padding: 9px; border: 1px solid var(--pk-line); border-radius: 13px; background: var(--pk-surface-2); }
 .pstep.is-next { border-color: #f27fb8; box-shadow: 0 0 0 3px color-mix(in srgb, #f27fb8 18%, transparent); }
-.pstep.blocked { opacity: .7; }
+.pstep.blocked { opacity: 1; }
 .pstep.done { padding: 7px 9px; opacity: .65; }
 .pstep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pstep-head strong { font-size: 13px; }
 .pstep-head small { color: var(--pk-faint); font-size: 11px; }
-.pstep-head em { margin-left: auto; color: var(--pk-faint); font-size: 10.5px; font-style: normal; }
+.pstep-head em { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--pk-faint); font-size: 11px; font-style: normal; }
+.now-tag { padding: 3px 8px; border-radius: 99px; color: #2a0a1c; background: #f6a5cc; font-size: 10.5px; font-weight: 800; }
+.instr { margin: 6px 0 8px; color: var(--pk-dim); font-size: 12.5px; line-height: 1.4; }
+.pstep.blocked .cross-row { opacity: .65; }
 .pstep.done .pstep-head strong { text-decoration: line-through; }
 .check {
   display: grid; place-items: center; width: 28px; height: 28px; flex: none; padding: 0;

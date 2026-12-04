@@ -67,6 +67,12 @@ export interface CostResult {
   sexChoices: number;
 }
 
+/** Precio aproximado de una base que hay que comprar. */
+export const leafUnitPrice = (n: TreeNode, prices: Prices): number => {
+  const k = leafKind(n);
+  return k === 'male' ? prices.male31 : k === 'nature' ? prices.natureBase : prices.target31;
+};
+
 export function computeCost(
   tree: TreeResult, prices: Prices, opts: { species: string; natureName: string; genderRate: number },
 ): CostResult {
