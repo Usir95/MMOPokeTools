@@ -56,6 +56,7 @@ const bestSeeds = (id: string) => {
         <IonSearchbar v-model="q" placeholder="Buscar por nombre o efecto" />
         </section>
         <template v-if="tab === 'bayas'">
+          <div class="row-list">
           <button v-for="b in berries" :key="b.id" class="row" @click="router.push(`/baya/${b.id}`)">
             <BerryIcon :id="b.id" :name="b.es" />
             <div class="row-body">
@@ -68,10 +69,12 @@ const bestSeeds = (id: string) => {
               <div class="sub">{{ b.effect }} · da {{ b.yieldMin }}–{{ b.yieldMax }}</div>
             </div>
           </button>
+          </div>
           <p v-if="!berries.length" class="pk-empty">Ninguna baya coincide.</p>
         </template>
 
         <template v-else>
+          <div class="row-list">
           <button v-for="c in crafts" :key="c.id" class="row" @click="router.push(`/objeto/${c.id}`)">
             <div class="top">
               <span class="name">{{ c.es }}</span>
@@ -85,6 +88,7 @@ const bestSeeds = (id: string) => {
             </div>
             <div class="sub">{{ NPC_LABEL[c.npc] }}</div>
           </button>
+          </div>
           <p v-if="!crafts.length" class="pk-empty">Ningún objeto coincide.</p>
         </template>
       </div>
@@ -182,5 +186,15 @@ ion-segment-button {
   min-height: 34px;
   font-size: 13px;
   font-weight: 600;
+}
+
+/* Lista en columnas cuando hay ancho; las tarjetas de una fila miden lo mismo. */
+.row-list { display: grid; gap: 9px; }
+.row-list > .row { margin-bottom: 0; }
+@media (min-width: 700px), (orientation: landscape) and (max-height: 500px) {
+  .row-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  .row-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>

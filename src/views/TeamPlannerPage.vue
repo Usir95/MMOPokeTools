@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { IonPage, IonContent, IonIcon, IonModal, IonSearchbar, IonSpinner } from '@ionic/vue';
 import { peopleOutline, addOutline, closeOutline, shieldHalfOutline, flashOutline, analyticsOutline, trashOutline } from 'ionicons/icons';
 import ModuleHero from '@/components/ModuleHero.vue';
+import { dexList, getPokemon } from '@/lib/dex';
 import { TYPES, TYPE_COLOR, TYPE_LABEL, defensiveMultiplier, effectiveness, type PokemonType } from '@/data/typeChart';
 
 interface DexEntry { id: number; name: string }
@@ -21,7 +22,7 @@ const q = ref('');
 const visible = ref(60);
 const loadingTeam = ref(true);
 
-const sprite = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+const sprite = (id: number) => `/sprites/pokemon/${id}.png`;
 const pretty = (value: string) => value.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join(' ');
 const stat = (member: Member, name: string) => member.stats.find((s) => s.stat.name === name)?.base_stat ?? 0;
 const bst = (member: Member) => member.stats.reduce((sum, s) => sum + s.base_stat, 0);
@@ -64,9 +65,7 @@ function role(member: Member): string {
 }
 
 async function fetchMember(id: number): Promise<Member> {
-  const response = await fetch(`https://pokeapi.co/api/v2/pokemon/${id}`);
-  if (!response.ok) throw new Error('pokemon');
-  const data = await response.json() as { id:number; name:string; types:{type:{name:string}}[]; stats:Member['stats'] };
+  const data = await getPokemon<{ id:number; name:string; types:{type:{name:string}}[]; stats:Member['stats'] }>(id);
   return { id:data.id, name:data.name, types:data.types.map((t) => t.type.name as PokemonType), stats:data.stats };
 }
 
@@ -81,9 +80,7 @@ function openPicker() { if (team.value.length < 6) { q.value=''; visible.value=6
 
 onMounted(async () => {
   try {
-    const response = await fetch('https://pokeapi.co/api/v2/pokemon?limit=649');
-    const data = await response.json() as { results:{name:string}[] };
-    dex.value = data.results.map((p,index) => ({ id:index+1, name:p.name }));
+    dex.value = dexList().map(({ id, name }) => ({ id, name }));
     const stored: unknown = JSON.parse(localStorage.getItem(KEY) || '[]');
     const ids = Array.isArray(stored) ? stored.filter((id): id is number => Number.isInteger(id) && id >= 1 && id <= 649).slice(0,6) : [];
     team.value = await Promise.all(ids.map(fetchMember));
@@ -116,19 +113,21 @@ watch(team, (value) => localStorage.setItem(KEY, JSON.stringify(value.map((m) =>
           <div><strong>{{ balance.physical }}</strong><span>Físicos</span></div><div><strong>{{ balance.special }}</strong><span>Especiales</span></div><div><strong>{{ balance.fast }}</strong><span>Rápidos</span></div><div><strong>{{ balance.bulky }}</strong><span>Resistentes</span></div>
         </section>
 
-        <section class="analysis-card">
-          <header><span><IonIcon :icon="shieldHalfOutline" /></span><div><small>Análisis defensivo</small><h2>Debilidades compartidas</h2></div></header>
-          <div v-if="majorWeaknesses.length" class="weakness-list"><div v-for="row in majorWeaknesses" :key="row.type"><span :style="{ '--type':TYPE_COLOR[row.type] }">{{ TYPE_LABEL[row.type] }}</span><strong>{{ row.weak }} débiles</strong><small>{{ row.resist }} resisten</small></div></div>
-          <p v-else class="good">No hay debilidades compartidas entre dos o más miembros.</p>
-          <div class="type-overview"><div v-for="row in typeAnalysis" :key="row.type" :title="`${row.weak} débiles, ${row.resist} resisten`"><i :style="{ '--type':TYPE_COLOR[row.type] }" /><span>{{ TYPE_LABEL[row.type].slice(0,3) }}</span><b :class="{ danger:row.weak>=2, safe:row.resist>row.weak }">{{ row.weak }}</b></div></div>
-        </section>
+        <div class="analysis-cols">
+          <section class="analysis-card">
+            <header><span><IonIcon :icon="shieldHalfOutline" /></span><div><small>Análisis defensivo</small><h2>Debilidades compartidas</h2></div></header>
+            <div v-if="majorWeaknesses.length" class="weakness-list"><div v-for="row in majorWeaknesses" :key="row.type"><span :style="{ '--type':TYPE_COLOR[row.type] }">{{ TYPE_LABEL[row.type] }}</span><strong>{{ row.weak }} débiles</strong><small>{{ row.resist }} resisten</small></div></div>
+            <p v-else class="good">No hay debilidades compartidas entre dos o más miembros.</p>
+            <div class="type-overview"><div v-for="row in typeAnalysis" :key="row.type" :title="`${row.weak} débiles, ${row.resist} resisten`"><i :style="{ '--type':TYPE_COLOR[row.type] }" /><span>{{ TYPE_LABEL[row.type].slice(0,3) }}</span><b :class="{ danger:row.weak>=2, safe:row.resist>row.weak }">{{ row.weak }}</b></div></div>
+          </section>
 
-        <section class="analysis-card">
-          <header><span class="offense"><IonIcon :icon="flashOutline" /></span><div><small>Análisis ofensivo</small><h2>Cobertura por tipos STAB</h2></div></header>
-          <div class="coverage-score"><strong>{{ offensiveCoverage.length }}/{{ TYPES.length }}</strong><div><i><b :style="{ width:`${offensiveCoverage.length/TYPES.length*100}%` }" /></i><span>{{ Math.round(offensiveCoverage.length/TYPES.length*100) }}% de tipos cubiertos</span></div></div>
-          <div class="covered-types"><span v-for="type in offensiveCoverage" :key="type" :style="{ '--type':TYPE_COLOR[type] }">{{ TYPE_LABEL[type] }}</span></div>
-          <p class="analysis-note">Este cálculo usa únicamente los tipos naturales del equipo. El resultado mejorará al configurar movimientos individuales.</p>
-        </section>
+          <section class="analysis-card">
+            <header><span class="offense"><IonIcon :icon="flashOutline" /></span><div><small>Análisis ofensivo</small><h2>Cobertura por tipos STAB</h2></div></header>
+            <div class="coverage-score"><strong>{{ offensiveCoverage.length }}/{{ TYPES.length }}</strong><div><i><b :style="{ width:`${offensiveCoverage.length/TYPES.length*100}%` }" /></i><span>{{ Math.round(offensiveCoverage.length/TYPES.length*100) }}% de tipos cubiertos</span></div></div>
+            <div class="covered-types"><span v-for="type in offensiveCoverage" :key="type" :style="{ '--type':TYPE_COLOR[type] }">{{ TYPE_LABEL[type] }}</span></div>
+            <p class="analysis-note">Este cálculo usa únicamente los tipos naturales del equipo. El resultado mejorará al configurar movimientos individuales.</p>
+          </section>
+        </div>
       </template>
       <section v-else class="empty"><span><IonIcon :icon="peopleOutline" /></span><h2>Construye tu primer equipo</h2><p>Añade Pokémon para descubrir debilidades compartidas y cobertura ofensiva.</p><button @click="openPicker"><IonIcon :icon="addOutline" /> Elegir Pokémon</button></section>
     </template>
@@ -151,4 +150,14 @@ watch(team, (value) => localStorage.setItem(KEY, JSON.stringify(value.map((m) =>
 .picker{height:100%;padding:22px;overflow-y:auto}.picker>header{display:flex;align-items:center;justify-content:space-between}.picker header small{color:#c9a8ff;font-size:8px;font-weight:800;text-transform:uppercase}.picker h2{margin:2px 0;font-size:22px}.picker header button{display:grid;place-items:center;width:37px;height:37px;border:1px solid var(--pk-line);border-radius:50%;color:var(--pk-text);background:var(--pk-surface-2)}.picker ion-searchbar{--background:var(--pk-surface-2);--box-shadow:none;--border-radius:12px;padding:13px 0}.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:8px}.picker-grid button{display:flex;align-items:center;flex-direction:column;padding:8px;color:var(--pk-text);font:inherit;border:1px solid var(--pk-line);border-radius:15px;background:var(--pk-surface);cursor:pointer}.picker-grid img{width:75px;height:75px;image-rendering:pixelated}.picker-grid span{align-self:flex-start;color:var(--pk-faint);font-size:7px}.picker-grid strong{font-size:10px}.more{display:block;margin:15px auto;padding:8px 15px;border:1px solid var(--pk-line);border-radius:99px;color:var(--pk-text);background:var(--pk-surface-2)}@media(max-width:560px){.team-grid{grid-template-columns:repeat(2,1fr)}.member-card,.add-member{min-height:185px}.summary-row{grid-template-columns:repeat(2,1fr)}.weakness-list{grid-template-columns:1fr}.picker{padding:17px}.picker-grid{grid-template-columns:repeat(3,1fr)}}
 .picker { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
 @media(max-width:560px){.picker{padding-bottom:calc(17px + env(safe-area-inset-bottom))}}
+
+/* Pantallas anchas: los seis en una fila y los dos análisis lado a lado. */
+.analysis-cols { display: grid; gap: 0 14px; align-items: start; }
+.analysis-cols > * { min-width: 0; }
+@media (min-width: 700px), (orientation: landscape) and (max-height: 500px) {
+  .analysis-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px), (orientation: landscape) and (max-height: 500px) {
+  .team-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 </style>

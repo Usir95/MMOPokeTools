@@ -73,4 +73,13 @@ defineProps<{
   .hero-copy h1 { font-size: 22px; }
   .hero-copy span { display: none; }
 }
+
+/* Celular en horizontal: poco alto, así que el encabezado se reduce a una línea. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .module-hero { min-height: 0; margin: 0 0 10px; padding: 8px 12px; gap: 11px; border-radius: 16px; }
+  .hero-icon { width: 36px; height: 36px; border-radius: 11px; }
+  .hero-icon ion-icon { font-size: 19px; }
+  .hero-copy p, .hero-copy span, .orb { display: none; }
+  .hero-copy h1 { font-size: 19px; }
+}
 </style>

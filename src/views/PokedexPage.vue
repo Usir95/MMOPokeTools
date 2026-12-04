@@ -10,6 +10,7 @@ import {
   chevronForwardOutline,
 } from 'ionicons/icons';
 import ModuleHero from '@/components/ModuleHero.vue';
+import { dexList, getPokemon, getSpecies, getChain } from '@/lib/dex';
 
 interface DexEntry { name: string; url: string; id: number }
 interface PokemonDetail {
@@ -83,7 +84,7 @@ const filtered = computed(() => {
   );
 });
 const shown = computed(() => filtered.value.slice(0, visible.value));
-const sprite = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+const sprite = (id: number) => `/sprites/pokemon/${id}.png`;
 const artwork = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 const pretty = (value: string) => value.split('-').map((s) => s[0].toUpperCase() + s.slice(1)).join(' ');
 const pokemonName = computed(() => species.value?.names.find((n) => n.language.name === 'es')?.name ?? (selected.value ? pretty(selected.value.name) : ''));
@@ -120,10 +121,7 @@ function flattenChain(node: ChainNode, depth = 0, out: EvolutionStage[] = []): E
 
 async function loadDex() {
   try {
-    const response = await fetch('https://pokeapi.co/api/v2/pokemon?limit=649');
-    if (!response.ok) throw new Error('pokedex');
-    const data = await response.json() as { results: { name: string; url: string }[] };
-    entries.value = data.results.map((p, index) => ({ ...p, id: index + 1 }));
+    entries.value = dexList();
   } catch {
     error.value = true;
   } finally {
@@ -141,21 +139,14 @@ async function openPokemon(entry: DexEntry, preserveCurrent = false) {
     activeSection.value = 'summary';
   }
   try {
-    const [pokemonResponse, speciesResponse] = await Promise.all([
-      fetch(`https://pokeapi.co/api/v2/pokemon/${entry.id}`),
-      fetch(`https://pokeapi.co/api/v2/pokemon-species/${entry.id}`),
-    ]);
-    if (!pokemonResponse.ok || !speciesResponse.ok) throw new Error('pokemon');
     const [pokemonData, speciesData] = await Promise.all([
-      pokemonResponse.json() as Promise<PokemonDetail>,
-      speciesResponse.json() as Promise<SpeciesDetail>,
+      getPokemon<PokemonDetail>(entry.id),
+      getSpecies<SpeciesDetail>(entry.id),
     ]);
-    const chainResponse = await fetch(speciesData.evolution_chain.url);
-    if (!chainResponse.ok) throw new Error('evolution');
-    const chainData = await chainResponse.json() as { chain: ChainNode };
+    const chain = await getChain<ChainNode>(entry.id, speciesData.evolution_chain.url);
     selected.value = pokemonData;
     species.value = speciesData;
-    evolutions.value = flattenChain(chainData.chain);
+    evolutions.value = flattenChain(chain);
   } finally {
     detailLoading.value = false;
     adjacentLoading.value = false;
@@ -238,7 +229,7 @@ onMounted(loadDex);
             <button class="next" :disabled="selected.id >= 649 || adjacentLoading" aria-label="Pokémon siguiente" @click="adjacentPokemon(1)"><IonIcon :icon="chevronForwardOutline" /></button>
             <div class="pokemon-identity" :class="{ changing: adjacentLoading }">
               <span class="detail-number">#{{ String(selected.id).padStart(3, '0') }}</span>
-              <img :src="artwork(selected.id)" :alt="pretty(selected.name)" />
+              <img :src="artwork(selected.id)" :alt="pretty(selected.name)" @error="($event.target as HTMLImageElement).src = sprite(selected.id)" />
               <div class="identity-copy">
                 <h2>{{ pokemonName }}</h2>
                 <div class="types"><span v-for="t in selected.types" :key="t.type.name" :class="t.type.name">{{ pretty(t.type.name) }}</span></div>
@@ -322,7 +313,7 @@ ion-searchbar { --background: var(--pk-surface-2); --color: var(--pk-text); --bo
 ion-segment { --background: transparent; }
 ion-segment-button { --color: var(--pk-faint); --color-checked: #fff; --indicator-color: rgba(240,105,114,.25); min-width: 76px; font-size: 11px; }
 .dex-heading { display: flex; justify-content: space-between; align-items: center; margin: 17px 2px 11px; }
-.dex-heading strong { font-family: 'Outfit', var(--ion-font-family); font-size: 17px; }
+.dex-heading strong { font-family: 'Fredoka', var(--ion-font-family); font-size: 17px; }
 .dex-heading span { color: var(--pk-faint); font-size: 10px; }
 .pokemon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 10px; }
 .pokemon-card { position: relative; display: flex; align-items: center; flex-direction: column; min-height: 150px; padding: 13px 9px; color: var(--pk-text); font: inherit; cursor: pointer; border: 1px solid var(--pk-line); border-radius: 18px; background: radial-gradient(circle at 50% 35%, rgba(109,166,255,.11), transparent 42%), var(--pk-surface); transition: transform .16s ease, border-color .16s ease; }
@@ -344,7 +335,7 @@ ion-segment-button { --color: var(--pk-faint); --color-checked: #fff; --indicato
 .adjacent-spinner { position: absolute; z-index: 3; inset: 0; display: grid; place-items: center; pointer-events: none; }.adjacent-spinner ion-spinner { width: 32px; height: 32px; color: var(--pk-accent); }
 .detail-number { display: block; color: var(--pk-faint); font-size: 11px; font-weight: 800; }.detail h2 { margin: -8px 0 8px; font-size: 31px; }.types { display: flex; justify-content: center; gap: 7px; }.types span { padding: 5px 13px; border-radius: 999px; color: white; background: #697a92; font-size: 11px; font-weight: 800; text-transform: uppercase; }.types .grass,.types .bug { background:#48a96b }.types .fire { background:#e76d52 }.types .water,.types .ice { background:#4d91d8 }.types .electric { background:#d7ad35 }.types .psychic,.types .fairy { background:#d7689a }.types .poison { background:#9560b5 }.types .ground,.types .rock { background:#ad8653 }.types .fighting { background:#ba594f }.types .ghost,.types .dark { background:#59607e }.types .dragon { background:#6b63ca }.types .steel { background:#758b99 }.types .flying { background:#758fd0 }
 .detail-nav { position: sticky; z-index: 5; top: -28px; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px; margin: 19px -28px 0; padding: 9px 20px; border-top: 1px solid var(--pk-line); border-bottom: 1px solid var(--pk-line); background: color-mix(in srgb,var(--pk-bg) 96%,transparent); box-shadow: 0 8px 22px rgba(0,0,0,.2); backdrop-filter: blur(18px); }.detail-nav button { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; flex-direction: column; gap: 3px; min-height: 54px; padding: 5px 3px; border: 0; border-radius: 12px; color: var(--pk-faint); background: transparent; font: inherit; cursor: pointer; transition: color .16s ease, background .16s ease, transform .16s ease; }.detail-nav button:hover { color: var(--pk-text); background: rgba(255,255,255,.035); }.detail-nav button:active { transform: scale(.96); }.detail-nav button.active { color: #fff; background: linear-gradient(135deg,rgba(240,105,114,.32),rgba(173,131,255,.26)); box-shadow: inset 0 0 0 1px rgba(240,105,114,.22),0 7px 17px rgba(0,0,0,.14); }.nav-icon { display: grid; place-items: center; height: 20px; }.nav-icon ion-icon { font-size: 18px; }.nav-label { overflow: hidden; width: 100%; font-size: 9px; font-weight: 800; letter-spacing: .01em; white-space: nowrap; text-overflow: ellipsis; }.detail-nav button small { position: absolute; top: 4px; right: 3px; min-width: 16px; padding: 1px 4px; border-radius: 99px; color: #ffd9dc; background: rgba(240,105,114,.22); font-size: 7.5px; font-weight: 800; }
-.panel-heading { display: flex; align-items: center; gap: 10px; margin: 18px 0 2px; text-align: left; }.panel-heading > span { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: #170a0d; background: linear-gradient(145deg,#ff9ca3,#e95f69); box-shadow: 0 8px 18px rgba(240,105,114,.2); }.panel-heading ion-icon { font-size: 19px; }.panel-heading div { display: flex; flex-direction: column; }.panel-heading small { color: var(--pk-faint); font-size: 9px; }.panel-heading strong { font-family: 'Outfit',var(--ion-font-family); font-size: 17px; }
+.panel-heading { display: flex; align-items: center; gap: 10px; margin: 18px 0 2px; text-align: left; }.panel-heading > span { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: #170a0d; background: linear-gradient(145deg,#ff9ca3,#e95f69); box-shadow: 0 8px 18px rgba(240,105,114,.2); }.panel-heading ion-icon { font-size: 19px; }.panel-heading div { display: flex; flex-direction: column; }.panel-heading small { color: var(--pk-faint); font-size: 9px; }.panel-heading strong { font-family: 'Fredoka',var(--ion-font-family); font-size: 17px; }
 .detail-section { min-height: 210px; }.active-panel { animation: panel-in .2s ease both; }@keyframes panel-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 .description { max-width: 470px; margin: 14px auto 0; color: var(--pk-dim); font-size: 12.5px; line-height: 1.5; }
 .measure { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 20px 0; }.measure span { display: flex; flex-direction: column; padding: 12px; color: var(--pk-faint); font-size: 10px; border: 1px solid var(--pk-line); border-radius: 14px; background: var(--pk-surface); }.measure strong { margin-bottom: 2px; color: var(--pk-text); font-size: 16px; }

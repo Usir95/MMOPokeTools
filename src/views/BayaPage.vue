@@ -41,63 +41,68 @@ const usedBy = computed(() =>
 
     <IonContent>
       <div class="pk-pad">
-        <div class="hero">
-          <BerryIcon :id="berry.id" :name="berry.es" size="lg" />
-          <div class="hero-copy">
-            <p class="eyebrow">Baya</p>
-            <h1>{{ berry.es }}</h1>
-            <p class="en">{{ berry.en }} Berry</p>
-            <p class="effect">{{ berry.effect }}</p>
+        <div class="split">
+          <div class="side">
+            <div class="hero">
+              <BerryIcon :id="berry.id" :name="berry.es" size="lg" />
+              <div class="hero-copy">
+                <p class="eyebrow">Baya</p>
+                <h1>{{ berry.es }}</h1>
+                <p class="en">{{ berry.en }} Berry</p>
+                <p class="effect">{{ berry.effect }}</p>
+              </div>
+            </div>
+
+            <div class="stats">
+              <div class="stat">
+                <span class="n">{{ berry.hours }} h</span>
+                <span class="l">Crecimiento</span>
+              </div>
+              <div class="stat">
+                <span class="n">{{ berry.yieldMin }}–{{ berry.yieldMax }}</span>
+                <span class="l">Bayas por parcela</span>
+              </div>
+            </div>
+          </div>
+          <div>
+            <h2 class="pk-h">Qué plantar</h2>
+            <div class="pk-card">
+              <div v-for="(opt, i) in options" :key="i" class="opt">
+                <SeedChips :seeds="opt" />
+                <span v-if="i === 0 && options.length > 1" class="tag">recomendada</span>
+              </div>
+              <p v-if="options.length > 1" class="pk-muted alt">
+                Cualquiera de estas combinaciones da la misma baya. Una semilla Muy vale por dos Simples.
+              </p>
+            </div>
+
+            <h2 class="pk-h">De dónde salen las semillas</h2>
+            <div class="pk-card">
+              <div v-for="(s, i) in sources" :key="i" class="from">
+                <SeedChips :seeds="[s.seed]" />
+                <p class="pick">
+                  <span>Cosecha</span>
+                  <button v-for="b in s.from" :key="b.id" class="bl" @click="router.push(`/baya/${b.id}`)">
+                    {{ b.es }} <em>{{ b.hours }} h</em>
+                  </button>
+                </p>
+              </div>
+              <p class="pk-muted alt">
+                La herramienta de recolección consume la baya y te devuelve semillas de sus sabores.
+                Las Muy solo salen de bayas con ese sabor bien cargado.
+              </p>
+            </div>
+
+            <template v-if="usedBy.length">
+              <h2 class="pk-h">Se usa para</h2>
+              <div class="links">
+                <button v-for="c in usedBy" :key="c.id" class="link" @click="router.push(`/objeto/${c.id}`)">
+                  {{ c.es }}
+                </button>
+              </div>
+            </template>
           </div>
         </div>
-
-        <div class="stats">
-          <div class="stat">
-            <span class="n">{{ berry.hours }} h</span>
-            <span class="l">Crecimiento</span>
-          </div>
-          <div class="stat">
-            <span class="n">{{ berry.yieldMin }}–{{ berry.yieldMax }}</span>
-            <span class="l">Bayas por parcela</span>
-          </div>
-        </div>
-
-        <h2 class="pk-h">Qué plantar</h2>
-        <div class="pk-card">
-          <div v-for="(opt, i) in options" :key="i" class="opt">
-            <SeedChips :seeds="opt" />
-            <span v-if="i === 0 && options.length > 1" class="tag">recomendada</span>
-          </div>
-          <p v-if="options.length > 1" class="pk-muted alt">
-            Cualquiera de estas combinaciones da la misma baya. Una semilla Muy vale por dos Simples.
-          </p>
-        </div>
-
-        <h2 class="pk-h">De dónde salen las semillas</h2>
-        <div class="pk-card">
-          <div v-for="(s, i) in sources" :key="i" class="from">
-            <SeedChips :seeds="[s.seed]" />
-            <p class="pick">
-              <span>Cosecha</span>
-              <button v-for="b in s.from" :key="b.id" class="bl" @click="router.push(`/baya/${b.id}`)">
-                {{ b.es }} <em>{{ b.hours }} h</em>
-              </button>
-            </p>
-          </div>
-          <p class="pk-muted alt">
-            La herramienta de recolección consume la baya y te devuelve semillas de sus sabores.
-            Las Muy solo salen de bayas con ese sabor bien cargado.
-          </p>
-        </div>
-
-        <template v-if="usedBy.length">
-          <h2 class="pk-h">Se usa para</h2>
-          <div class="links">
-            <button v-for="c in usedBy" :key="c.id" class="link" @click="router.push(`/objeto/${c.id}`)">
-              {{ c.es }}
-            </button>
-          </div>
-        </template>
       </div>
     </IonContent>
   </IonPage>
@@ -142,5 +147,13 @@ const usedBy = computed(() =>
   background: var(--pk-surface); border: 1px solid var(--pk-line);
   border-radius: 999px; padding: 8px 15px; font: inherit; font-size: 13.5px;
   font-weight: 600; color: var(--pk-accent); cursor: pointer;
+}
+
+/* Tableta horizontal y PC: la ficha a la izquierda y los detalles a la derecha. */
+.split { display: grid; gap: 0 22px; align-items: start; }
+.split > div { min-width: 0; }
+@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
+  .split { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
+  .split > .side { position: sticky; top: 12px; }
 }
 </style>

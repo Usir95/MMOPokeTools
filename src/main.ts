@@ -8,6 +8,7 @@ import '@ionic/vue/css/normalize.css';
 import '@ionic/vue/css/structure.css';
 import '@ionic/vue/css/typography.css';
 import '@ionic/vue/css/padding.css';
+import './theme/fonts.css';
 import './theme/variables.css';
 
 createApp(App).use(IonicVue).use(router).mount('#app');

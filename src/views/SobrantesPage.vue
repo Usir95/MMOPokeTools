@@ -86,73 +86,78 @@ const label = (k: string) => {
           :icon="layersOutline" tone="orange"
         />
 
-        <div class="pk-card">
-          <label class="pk-label">Qué quieres plantar</label>
-          <div class="pair">
-            <IonInput v-model="plots" type="number" inputmode="numeric" min="1" class="num" />
-            <button class="berry-trigger" type="button" @click="pickerOpen = true">
-              <BerryIcon :id="berry.id" :name="berry.es" size="sm" />
-              <span><strong>{{ berry.es }}</strong><small>{{ berry.en }} · {{ berry.hours }} h</small></span>
-              <IonIcon :icon="chevronDownOutline" />
-            </button>
+        <div class="two">
+          <div class="col">
+            <div class="pk-card">
+              <label class="pk-label">Qué quieres plantar</label>
+              <div class="pair">
+                <IonInput v-model="plots" type="number" inputmode="numeric" min="1" class="num" />
+                <button class="berry-trigger" type="button" @click="pickerOpen = true">
+                  <BerryIcon :id="berry.id" :name="berry.es" size="sm" />
+                  <span><strong>{{ berry.es }}</strong><small>{{ berry.en }} · {{ berry.hours }} h</small></span>
+                  <IonIcon :icon="chevronDownOutline" />
+                </button>
+              </div>
+              <p class="pk-muted hint">parcelas de {{ berry.es }}</p>
+            </div>
+
+            <h2 class="pk-h pk-section-title">
+              <span class="pk-section-icon stock-icon"><IonIcon :icon="serverOutline" /></span>
+              Semillas que tienes
+            </h2>
+            <div class="pk-card">
+              <div v-for="s in slots" :key="s.key" class="seed-row">
+                <span class="dot" :class="{ muy: s.muy }" :style="{ background: `var(--pk-${s.flavor})` }" />
+                <span class="nm">{{ s.muy ? 'Muy ' : '' }}{{ FLAVOR_LABEL[s.flavor] }}</span>
+                <IonInput
+                  type="number" inputmode="numeric" min="0"
+                  :value="num(s.key)"
+                  @ion-input="set(s.key, $event.detail.value)"
+                />
+              </div>
+            </div>
           </div>
-          <p class="pk-muted hint">parcelas de {{ berry.es }}</p>
-        </div>
+          <div class="col">
+            <h2 class="pk-h pk-section-title">
+              <span class="pk-section-icon result-icon"><IonIcon :icon="analyticsOutline" /></span>
+              Resultado
+            </h2>
 
-        <h2 class="pk-h pk-section-title">
-          <span class="pk-section-icon stock-icon"><IonIcon :icon="serverOutline" /></span>
-          Semillas que tienes
-        </h2>
-        <div class="pk-card">
-          <div v-for="s in slots" :key="s.key" class="seed-row">
-            <span class="dot" :class="{ muy: s.muy }" :style="{ background: `var(--pk-${s.flavor})` }" />
-            <span class="nm">{{ s.muy ? 'Muy ' : '' }}{{ FLAVOR_LABEL[s.flavor] }}</span>
-            <IonInput
-              type="number" inputmode="numeric" min="0"
-              :value="num(s.key)"
-              @ion-input="set(s.key, $event.detail.value)"
-            />
+            <div class="pk-card verdict" :class="{ short: result.missing > 0 }">
+              <BerryIcon :id="berry.id" :name="berry.es" size="md" />
+              <span class="big">{{ fmt(result.plots) }}</span>
+              <span class="cap">parcelas de {{ berry.es }}</span>
+              <p v-if="result.missing" class="miss">
+                Te faltan {{ fmt(result.missing) }} para llegar a {{ fmt(target) }}.
+                La semilla que te corta es <strong>{{ label(result.limiting!) }}</strong>.
+              </p>
+              <p v-else class="ok">Te alcanza para las {{ fmt(target) }} que pediste.</p>
+            </div>
+
+            <div class="pk-card">
+              <p class="pk-label">Combinación por parcela</p>
+              <SeedChips :seeds="result.option" />
+            </div>
+
+            <div class="pk-card">
+              <p class="pk-label">Cosecha estimada</p>
+              <div class="pk-row">
+                <span class="k">Mínima</span><span class="v">{{ fmt(result.harvestMin) }}</span>
+              </div>
+              <div class="pk-row">
+                <span class="k">Máxima</span><span class="v">{{ fmt(result.harvestMax) }}</span>
+              </div>
+            </div>
+
+            <div class="pk-card">
+              <p class="pk-label">Semillas que sobran</p>
+              <div v-for="s in slots" :key="s.key" class="pk-row">
+                <span class="k">{{ s.muy ? 'Muy ' : '' }}{{ FLAVOR_LABEL[s.flavor] }}</span>
+                <span class="v">{{ fmt(result.leftover[s.key] ?? 0) }}</span>
+              </div>
+              <p class="pk-muted note">Lo que sobra se guarda para el siguiente ciclo o se vende en el GTL.</p>
+            </div>
           </div>
-        </div>
-
-        <h2 class="pk-h pk-section-title">
-          <span class="pk-section-icon result-icon"><IonIcon :icon="analyticsOutline" /></span>
-          Resultado
-        </h2>
-
-        <div class="pk-card verdict" :class="{ short: result.missing > 0 }">
-          <BerryIcon :id="berry.id" :name="berry.es" size="md" />
-          <span class="big">{{ fmt(result.plots) }}</span>
-          <span class="cap">parcelas de {{ berry.es }}</span>
-          <p v-if="result.missing" class="miss">
-            Te faltan {{ fmt(result.missing) }} para llegar a {{ fmt(target) }}.
-            La semilla que te corta es <strong>{{ label(result.limiting!) }}</strong>.
-          </p>
-          <p v-else class="ok">Te alcanza para las {{ fmt(target) }} que pediste.</p>
-        </div>
-
-        <div class="pk-card">
-          <p class="pk-label">Combinación por parcela</p>
-          <SeedChips :seeds="result.option" />
-        </div>
-
-        <div class="pk-card">
-          <p class="pk-label">Cosecha estimada</p>
-          <div class="pk-row">
-            <span class="k">Mínima</span><span class="v">{{ fmt(result.harvestMin) }}</span>
-          </div>
-          <div class="pk-row">
-            <span class="k">Máxima</span><span class="v">{{ fmt(result.harvestMax) }}</span>
-          </div>
-        </div>
-
-        <div class="pk-card">
-          <p class="pk-label">Semillas que sobran</p>
-          <div v-for="s in slots" :key="s.key" class="pk-row">
-            <span class="k">{{ s.muy ? 'Muy ' : '' }}{{ FLAVOR_LABEL[s.flavor] }}</span>
-            <span class="v">{{ fmt(result.leftover[s.key] ?? 0) }}</span>
-          </div>
-          <p class="pk-muted note">Lo que sobra se guarda para el siguiente ciclo o se vende en el GTL.</p>
         </div>
       </div>
 
@@ -194,7 +199,7 @@ ion-input {
   font-variant-numeric: tabular-nums;
 }
 ion-input.num { flex: 0 0 104px; }
-.berry-trigger { display:flex;align-items:center;gap:9px;min-width:0;flex:1;padding:7px 9px;color:var(--pk-text);text-align:left;font:inherit;cursor:pointer;border:1px solid var(--pk-line);border-radius:12px;background:var(--pk-surface-2) }.berry-trigger>span{display:flex;min-width:0;flex:1;flex-direction:column}.berry-trigger strong{font-size:13px}.berry-trigger small{margin-top:2px;overflow:hidden;color:var(--pk-dim);font-size:9px;white-space:nowrap;text-overflow:ellipsis}.berry-trigger>ion-icon{flex:none;color:var(--pk-dim)}
+.berry-trigger { display:flex;align-items:center;gap:9px;min-width:0;flex:1;padding:7px 9px;color:var(--pk-text);text-align:left;font:inherit;cursor:pointer;border:1px solid var(--pk-line);border-radius:12px;background:var(--pk-surface-2) }.berry-trigger>span:not(.berry-icon){display:flex;min-width:0;flex:1;flex-direction:column}.berry-trigger strong{font-size:13px}.berry-trigger small{margin-top:2px;overflow:hidden;color:var(--pk-dim);font-size:9px;white-space:nowrap;text-overflow:ellipsis}.berry-trigger>ion-icon{flex:none;color:var(--pk-dim)}
 .hint { margin: 9px 0 0; }
 
 .seed-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
@@ -218,5 +223,12 @@ ion-input.num { flex: 0 0 104px; }
 
 @media (max-width: 520px) {
   .pair { align-items:stretch }.pair ion-input.num{flex-basis:82px}.berry-grid{grid-template-columns:1fr}
+}
+
+/* Pantallas anchas: tus semillas a la izquierda y el resultado a la derecha. */
+.two { display: grid; gap: 0 16px; align-items: start; }
+.two > .col { min-width: 0; }
+@media (min-width: 700px), (orientation: landscape) and (max-height: 500px) {
+  .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>

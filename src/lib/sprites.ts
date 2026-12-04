@@ -1,4 +1,5 @@
-const ITEM_SPRITES = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items';
+/** Sprites de objetos incluidos en la app (public/sprites/items). */
+const ITEM_SPRITES = '/sprites/items';
 
 /** Plantas cuyo sprite no sigue el patrón "<id>-berry.png". */
 const SPRITE_OVERRIDES: Record<string, string> = {

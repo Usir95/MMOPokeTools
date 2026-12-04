@@ -39,94 +39,99 @@ const powderPlots = computed(() => {
 
     <IonContent>
       <div class="pk-pad">
-        <div class="hero">
-          <h1>{{ craft.es }}</h1>
-          <p class="en">{{ craft.en }}</p>
-          <p class="effect">{{ craft.effect }}</p>
-          <span class="pk-chip">{{ NPC_LABEL[craft.npc] }}</span>
-        </div>
-
-        <div v-if="craft.warn" class="pk-warn">
-          <span>⚠</span>
-          <span>{{ craft.warn }}</span>
-        </div>
-
-        <h2 class="pk-h">Receta</h2>
-        <div class="pk-card">
-          <div v-if="craft.powder" class="pk-row">
-            <span class="k">Polvo de Baya</span><span class="v">{{ craft.powder }}</span>
-          </div>
-          <div v-for="i in craft.ingredients" :key="i.id" class="pk-row">
-            <span class="k">{{ nameOf(i.id) }}</span><span class="v">{{ i.qty }}</span>
-          </div>
-          <div v-if="craft.makes > 1" class="pk-row">
-            <span class="k">Salen</span><span class="v ok">{{ craft.makes }}</span>
-          </div>
-        </div>
-
-        <h2 class="pk-h">Cuánto necesito</h2>
-        <div class="qty">
-          <span>Quiero fabricar</span>
-          <IonInput v-model="qty" type="number" inputmode="numeric" min="1" fill="solid" />
-        </div>
-
-        <div class="pk-card total">
-          <div v-if="needs.powder" class="pk-row">
-            <span class="k">Polvo de Baya</span>
-            <span class="v big">{{ fmt(needs.powder) }}</span>
-          </div>
-          <div v-for="[id, amount] in needs.berries" :key="id" class="pk-row">
-            <span class="k">{{ nameOf(id) }}</span>
-            <span class="v big">{{ fmt(amount) }}</span>
-          </div>
-          <div v-for="[id, amount] in needs.materials" :key="id" class="pk-row">
-            <span class="k">{{ nameOf(id) }}</span>
-            <span class="v big">{{ fmt(amount) }}</span>
-          </div>
-        </div>
-
-        <template v-if="powderPlots || plots.length">
-          <h2 class="pk-h">Qué hay que plantar</h2>
-
-          <div v-if="powderPlots" class="pk-card">
-            <p class="pk-label">{{ fmt(needs.powder) }} polvo = {{ fmt(needs.powder) }} bayas cualesquiera</p>
-            <div class="pk-row">
-              <span class="k">Parcelas de baya de 16 h</span>
-              <span class="v">{{ fmt(powderPlots.plots) }}</span>
+        <div class="split">
+          <div class="side">
+            <div class="hero">
+              <h1>{{ craft.es }}</h1>
+              <p class="en">{{ craft.en }}</p>
+              <p class="effect">{{ craft.effect }}</p>
+              <span class="pk-chip">{{ NPC_LABEL[craft.npc] }}</span>
             </div>
-            <div class="seeds-block">
-              <SeedChips :seeds="powderPlots.totalSeeds" />
-            </div>
-            <p class="pk-muted note">Vale cualquier baya. Las de 16 h son las más rápidas y solo piden un riego.</p>
-          </div>
 
-          <div v-for="p in plots" :key="p.berry.id" class="pk-card">
-            <p class="pk-label">{{ fmt(p.berries) }} {{ p.berry.es }} · {{ p.berry.hours }} h</p>
-            <div class="pk-row">
-              <span class="k">Parcelas</span>
-              <span class="v">{{ fmt(p.plots) }}</span>
+            <div v-if="craft.warn" class="pk-warn">
+              <span>⚠</span>
+              <span>{{ craft.warn }}</span>
             </div>
-            <div class="seeds-block">
-              <SeedChips :seeds="p.totalSeeds" />
+
+            <h2 class="pk-h">Receta</h2>
+            <div class="pk-card">
+              <div v-if="craft.powder" class="pk-row">
+                <span class="k">Polvo de Baya</span><span class="v">{{ craft.powder }}</span>
+              </div>
+              <div v-for="i in craft.ingredients" :key="i.id" class="pk-row">
+                <span class="k">{{ nameOf(i.id) }}</span><span class="v">{{ i.qty }}</span>
+              </div>
+              <div v-if="craft.makes > 1" class="pk-row">
+                <span class="k">Salen</span><span class="v ok">{{ craft.makes }}</span>
+              </div>
             </div>
           </div>
-
-          <p class="pk-muted foot">
-            Las parcelas se calculan con el rendimiento mínimo, así nunca te quedas corto.
-            Un personaje tiene 33 parcelas en Hoenn y 156 en Unova
-            (72 Mistralton + 84 Santuario Abundante).
-          </p>
-        </template>
-
-        <template v-if="needs.materials.size">
-          <h2 class="pk-h">Dónde conseguir lo demás</h2>
-          <div class="pk-card">
-            <div v-for="[id] in needs.materials" :key="id" class="src">
-              <strong>{{ nameOf(id) }}</strong>
-              <span>{{ MATERIAL_BY_ID.get(id)?.source ?? '—' }}</span>
+          <div>
+            <h2 class="pk-h">Cuánto necesito</h2>
+            <div class="qty">
+              <span>Quiero fabricar</span>
+              <IonInput v-model="qty" type="number" inputmode="numeric" min="1" />
             </div>
+
+            <div class="pk-card total">
+              <div v-if="needs.powder" class="pk-row">
+                <span class="k">Polvo de Baya</span>
+                <span class="v big">{{ fmt(needs.powder) }}</span>
+              </div>
+              <div v-for="[id, amount] in needs.berries" :key="id" class="pk-row">
+                <span class="k">{{ nameOf(id) }}</span>
+                <span class="v big">{{ fmt(amount) }}</span>
+              </div>
+              <div v-for="[id, amount] in needs.materials" :key="id" class="pk-row">
+                <span class="k">{{ nameOf(id) }}</span>
+                <span class="v big">{{ fmt(amount) }}</span>
+              </div>
+            </div>
+
+            <template v-if="powderPlots || plots.length">
+              <h2 class="pk-h">Qué hay que plantar</h2>
+
+              <div v-if="powderPlots" class="pk-card">
+                <p class="pk-label">{{ fmt(needs.powder) }} polvo = {{ fmt(needs.powder) }} bayas cualesquiera</p>
+                <div class="pk-row">
+                  <span class="k">Parcelas de baya de 16 h</span>
+                  <span class="v">{{ fmt(powderPlots.plots) }}</span>
+                </div>
+                <div class="seeds-block">
+                  <SeedChips :seeds="powderPlots.totalSeeds" />
+                </div>
+                <p class="pk-muted note">Vale cualquier baya. Las de 16 h son las más rápidas y solo piden un riego.</p>
+              </div>
+
+              <div v-for="p in plots" :key="p.berry.id" class="pk-card">
+                <p class="pk-label">{{ fmt(p.berries) }} {{ p.berry.es }} · {{ p.berry.hours }} h</p>
+                <div class="pk-row">
+                  <span class="k">Parcelas</span>
+                  <span class="v">{{ fmt(p.plots) }}</span>
+                </div>
+                <div class="seeds-block">
+                  <SeedChips :seeds="p.totalSeeds" />
+                </div>
+              </div>
+
+              <p class="pk-muted foot">
+                Las parcelas se calculan con el rendimiento mínimo, así nunca te quedas corto.
+                Un personaje tiene 33 parcelas en Hoenn y 156 en Unova
+                (72 Mistralton + 84 Santuario Abundante).
+              </p>
+            </template>
+
+            <template v-if="needs.materials.size">
+              <h2 class="pk-h">Dónde conseguir lo demás</h2>
+              <div class="pk-card">
+                <div v-for="[id] in needs.materials" :key="id" class="src">
+                  <strong>{{ nameOf(id) }}</strong>
+                  <span>{{ MATERIAL_BY_ID.get(id)?.source ?? '—' }}</span>
+                </div>
+              </div>
+            </template>
           </div>
-        </template>
+        </div>
       </div>
     </IonContent>
   </IonPage>
@@ -162,4 +167,12 @@ ion-input {
 .src + .src { border-top: 1px solid var(--pk-line); }
 .src strong { display: block; font-weight: 650; margin-bottom: 2px; }
 .src span { color: var(--pk-dim); }
+
+/* Tableta horizontal y PC: la ficha a la izquierda y los detalles a la derecha. */
+.split { display: grid; gap: 0 22px; align-items: start; }
+.split > div { min-width: 0; }
+@media (min-width: 900px), (orientation: landscape) and (max-height: 500px) {
+  .split { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
+  .split > .side { position: sticky; top: 12px; }
+}
 </style>

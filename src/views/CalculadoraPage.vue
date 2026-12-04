@@ -53,52 +53,56 @@ const toGrow = computed(() =>
           <span>⚠</span><span>{{ craft.warn }}</span>
         </div>
 
-        <h2 class="pk-h pk-section-title">
-          <span class="pk-section-icon need-icon"><IonIcon :icon="sparklesOutline" /></span>
-          Necesitas
-        </h2>
-        <div class="pk-card result-card needs-card">
-          <div v-if="needs.powder" class="pk-row">
-            <span class="k">Polvo de Baya</span>
-            <span class="v big">{{ fmt(needs.powder) }}</span>
-          </div>
-          <div v-for="[id, amount] in needs.berries" :key="id" class="pk-row">
-            <span class="k">{{ nameOf(id) }}</span>
-            <span class="v big">{{ fmt(amount) }}</span>
-          </div>
-          <div v-for="[id, amount] in needs.materials" :key="id" class="pk-row">
-            <span class="k">{{ nameOf(id) }}</span>
-            <span class="v big">{{ fmt(amount) }}</span>
-          </div>
-        </div>
-
-        <h2 class="pk-h pk-section-title">
-          <span class="pk-section-icon grow-icon"><IonIcon :icon="leafOutline" /></span>
-          A plantar
-        </h2>
-        <div class="pk-card result-card grow-card">
-          <div v-if="needs.powder" class="pk-row">
-            <span class="k">Bayas cualesquiera<i>de 16 h · para el polvo</i></span>
-            <span class="v big">{{ fmt(needs.powder) }}</span>
-          </div>
-          <div v-for="g in toGrow" :key="g.berry.id" class="pk-row">
-            <span class="k">{{ g.berry.es }}<i>de {{ g.berry.hours }} h</i></span>
-            <span class="v big">{{ fmt(g.amount) }}</span>
-          </div>
-        </div>
-
-        <template v-if="needs.materials.size">
-          <h2 class="pk-h pk-section-title">
-            <span class="pk-section-icon material-icon"><IonIcon :icon="bagHandleOutline" /></span>
-            A conseguir
-          </h2>
-          <div class="pk-card result-card material-card">
-            <div v-for="[id, amount] in needs.materials" :key="id" class="src">
-              <strong>{{ fmt(amount) }} × {{ nameOf(id) }}</strong>
-              <span>{{ MATERIAL_BY_ID.get(id)?.source ?? '—' }}</span>
+        <div class="res-grid">
+          <section class="res-block">
+            <h2 class="pk-h pk-section-title">
+              <span class="pk-section-icon need-icon"><IonIcon :icon="sparklesOutline" /></span>
+              Necesitas
+            </h2>
+            <div class="pk-card result-card needs-card">
+              <div v-if="needs.powder" class="pk-row">
+                <span class="k">Polvo de Baya</span>
+                <span class="v big">{{ fmt(needs.powder) }}</span>
+              </div>
+              <div v-for="[id, amount] in needs.berries" :key="id" class="pk-row">
+                <span class="k">{{ nameOf(id) }}</span>
+                <span class="v big">{{ fmt(amount) }}</span>
+              </div>
+              <div v-for="[id, amount] in needs.materials" :key="id" class="pk-row">
+                <span class="k">{{ nameOf(id) }}</span>
+                <span class="v big">{{ fmt(amount) }}</span>
+              </div>
             </div>
-          </div>
-        </template>
+          </section>
+          <section class="res-block">
+            <h2 class="pk-h pk-section-title">
+              <span class="pk-section-icon grow-icon"><IonIcon :icon="leafOutline" /></span>
+              A plantar
+            </h2>
+            <div class="pk-card result-card grow-card">
+              <div v-if="needs.powder" class="pk-row">
+                <span class="k">Bayas cualesquiera<i>de 16 h · para el polvo</i></span>
+                <span class="v big">{{ fmt(needs.powder) }}</span>
+              </div>
+              <div v-for="g in toGrow" :key="g.berry.id" class="pk-row">
+                <span class="k">{{ g.berry.es }}<i>de {{ g.berry.hours }} h</i></span>
+                <span class="v big">{{ fmt(g.amount) }}</span>
+              </div>
+            </div>
+          </section>
+          <section v-if="needs.materials.size" class="res-block">
+            <h2 class="pk-h pk-section-title">
+              <span class="pk-section-icon material-icon"><IonIcon :icon="bagHandleOutline" /></span>
+              A conseguir
+            </h2>
+            <div class="pk-card result-card material-card">
+              <div v-for="[id, amount] in needs.materials" :key="id" class="src">
+                <strong>{{ fmt(amount) }} × {{ nameOf(id) }}</strong>
+                <span>{{ MATERIAL_BY_ID.get(id)?.source ?? '—' }}</span>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
     </IonContent>
   </IonPage>
@@ -142,5 +146,16 @@ ion-select { flex: 1; }
 .src span { color: var(--pk-dim); }
 
 @media (max-width: 520px) {
+}
+
+/* Resultados en columnas cuando hay ancho: Necesitas | A plantar | A conseguir. */
+.res-grid { display: grid; gap: 0 14px; }
+.res-block { min-width: 0; display: flex; flex-direction: column; }
+.res-block > .pk-card { flex: 1; }
+@media (min-width: 700px), (orientation: landscape) and (max-height: 500px) {
+  .res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  .res-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>

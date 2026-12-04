@@ -54,7 +54,7 @@ function toggleMove(type: PokemonType) {
           <IonSegmentButton value="chart"><IonIcon :icon="gridOutline" /><IonLabel>Tabla</IonLabel></IonSegmentButton>
         </IonSegment>
 
-        <section v-if="mode === 'defense'" class="tool-panel">
+        <section v-if="mode === 'defense'" class="tool-panel defense">
           <div class="section-copy"><small>Calculadora defensiva</small><h2>Elige uno o dos tipos</h2><p>Toca arriba para el tipo principal y abajo para añadir o quitar el segundo.</p></div>
           <div class="selected-types">
             <span :style="{ '--type': TYPE_COLOR[defenseOne] }">{{ TYPE_LABEL[defenseOne] }}</span>
@@ -75,7 +75,7 @@ function toggleMove(type: PokemonType) {
           </div>
         </section>
 
-        <section v-else-if="mode === 'coverage'" class="tool-panel">
+        <section v-else-if="mode === 'coverage'" class="tool-panel coverage">
           <div class="section-copy"><small>Cobertura ofensiva</small><h2>Selecciona tipos de movimiento</h2><p>Descubre contra cuántos tipos puedes golpear de forma supereficaz.</p></div>
           <div class="type-picker moves"><button v-for="type in TYPES" :key="type" :class="{ selected: moveTypes.includes(type) }" :style="{ '--type': TYPE_COLOR[type] }" @click="toggleMove(type)">{{ TYPE_LABEL[type] }}</button></div>
           <div class="coverage-score"><div><strong>{{ covered.length }}</strong><span>tipos cubiertos</span></div><i><b :style="{ width: `${covered.length / TYPES.length * 100}%` }" /></i><span>{{ Math.round(covered.length / TYPES.length * 100) }}%</span></div>
@@ -105,4 +105,12 @@ function toggleMove(type: PokemonType) {
 .coverage-score { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:13px; margin:22px 0; padding:15px; border:1px solid var(--pk-line); border-radius:15px; background:var(--pk-bg); }.coverage-score div { display:flex; flex-direction:column; }.coverage-score strong { font-size:25px; line-height:1; color:var(--pk-accent); }.coverage-score div span { color:var(--pk-faint); font-size:8px; }.coverage-score > i { height:8px; overflow:hidden; border-radius:99px; background:var(--pk-surface-2); }.coverage-score > i b { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#6da6ff,#ad83ff); }.coverage-score > span { font-size:11px; font-weight:800; }.coverage-columns { display:grid; grid-template-columns:1fr 1fr; gap:10px; }.coverage-columns > div { display:flex; align-content:flex-start; flex-wrap:wrap; gap:5px; padding:12px; border:1px solid var(--pk-line); border-radius:14px; background:var(--pk-bg); }.coverage-columns h3 { display:flex; align-items:center; gap:5px; width:100%; margin:0 0 6px; font-size:12px; }.coverage-columns h3 ion-icon { color:var(--pk-ok); }
 .chart-scroll { overflow:auto; border:1px solid var(--pk-line); border-radius:14px; }.chart-scroll table { width:max-content; border-collapse:collapse; background:var(--pk-bg); font-size:9px; }.chart-scroll th,.chart-scroll td { width:38px; height:34px; border:1px solid var(--pk-line); text-align:center; }.chart-scroll thead th { position:sticky; top:0; z-index:2; color:white; background:var(--type,var(--pk-surface-2)); }.chart-scroll tbody th { position:sticky; left:0; z-index:1; width:72px; padding:0 7px; color:white; background:var(--type); text-align:left; }.chart-scroll td { color:var(--pk-faint); }.chart-scroll .value-2 { color:#fff; background:rgba(61,190,118,.32); font-weight:900; }.chart-scroll .value-0-5 { color:#ffd6d8; background:rgba(229,72,77,.2); font-weight:800; }.chart-scroll .value-0 { color:#788397; background:#111928; }.legend { display:flex; flex-wrap:wrap; gap:12px; margin-top:11px; color:var(--pk-faint); font-size:9px; }.legend span { display:flex; align-items:center; gap:5px; }.legend b { display:grid; place-items:center; width:20px; height:20px; border-radius:6px; color:#fff; }.legend .v2 { background:rgba(61,190,118,.7); }.legend .v05 { background:rgba(229,72,77,.55); }.legend .v0 { background:#202c40; }.generation-note { margin:14px 4px 0; color:var(--pk-faint); font-size:9.5px; text-align:center; }
 @media(max-width:520px){.tool-panel{padding:15px}.results-grid,.coverage-columns{grid-template-columns:1fr}.section-copy h2{font-size:19px}.type-picker button{padding:6px 8px;font-size:9px}}
+
+/* Tableta horizontal y PC: los selectores a la izquierda y el resultado a la derecha. */
+@media (min-width: 1024px), (orientation: landscape) and (max-height: 500px) {
+  .tool-panel.defense, .tool-panel.coverage { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 22px; align-items: start; }
+  .tool-panel.defense > *, .tool-panel.coverage > * { grid-column: 1; min-width: 0; }
+  .tool-panel.defense > .results-grid { grid-column: 2; grid-row: 1 / span 6; margin-top: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool-panel.coverage > .coverage-columns { grid-column: 2; grid-row: 1 / span 4; }
+}
 </style>
