@@ -30,6 +30,12 @@ export interface Berry {
   bonus?: string;
   /** Cómo se siembra cuando no es con semillas de sabor. */
   sowing?: string;
+  /**
+   * Riego repetido (horas). Si existe, se riega a las `waterFirst` h de sembrar
+   * (0 = al sembrar, sin aviso) y luego cada `waterEvery` h hasta la cosecha.
+   */
+  waterEvery?: number;
+  waterFirst?: number;
 }
 
 /** Una semilla concreta que se planta. */

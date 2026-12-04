@@ -47,7 +47,7 @@ const rows = computed(() =>
   crops.value
     .map((crop) => {
       const berry = PLANT_BY_ID.get(crop.berryId)!;
-      return { crop, berry, p: plan(berry, crop.plantedAt) };
+      return { crop, berry, p: plan(berry, crop.plantedAt, now.value) };
     })
     .sort((a, b) => a.p.readyAt - b.p.readyAt),
 );
@@ -73,9 +73,10 @@ const warned = new Set<string>();
 function check() {
   for (const r of rows.value) {
     if (r.p.waterAt === null || now.value < r.p.waterAt) continue;
-    if (warned.has(r.crop.id)) continue;
-    warned.add(r.crop.id);
-    notify('Toca regar', r.berry.es, r.crop.id);
+    const key = `${r.crop.id}:${r.p.waterAt}`;
+    if (warned.has(key)) continue;
+    warned.add(key);
+    notify('Toca regar', r.berry.es, key);
   }
 }
 
@@ -88,7 +89,7 @@ let tick: number;
 onMounted(() => {
   // Lo que ya estaba pasado al abrir no avisa: solo lo que vence contigo delante.
   for (const r of rows.value) {
-    if (r.p.waterAt !== null && now.value >= r.p.waterAt) warned.add(r.crop.id);
+    if (r.p.waterAt !== null && now.value >= r.p.waterAt) warned.add(`${r.crop.id}:${r.p.waterAt}`);
   }
   tick = window.setInterval(() => {
     now.value = Date.now();
@@ -217,41 +218,47 @@ function remove(c: Crop) {
           <h2 class="pk-h crop-heading">Tus cultivos</h2>
         </template>
 
-        <div v-for="r in rows" :key="r.crop.id" class="crop">
-          <div class="head">
-            <BerryIcon :id="r.berry.id" :name="r.berry.es" size="sm" />
-            <div class="crop-title">
-            <span class="name">{{ r.berry.es }} <span v-if="isFlower(r.berry)" class="tag">Flor</span></span>
-            <span class="hrs">{{ r.berry.hours }} h</span>
+        <div class="crop-list">
+          <div v-for="r in rows" :key="r.crop.id" class="crop">
+            <div class="head">
+              <BerryIcon :id="r.berry.id" :name="r.berry.es" size="sm" />
+              <div class="crop-title">
+              <span class="name">{{ r.berry.es }} <span v-if="isFlower(r.berry)" class="tag">Flor</span></span>
+              <span class="hrs">{{ r.berry.hours }} h</span>
+              </div>
+              <button class="del" @click="remove(r.crop)"><IonIcon :icon="trashOutline" /></button>
             </div>
-            <button class="del" @click="remove(r.crop)"><IonIcon :icon="trashOutline" /></button>
-          </div>
 
-          <div class="line">
-            <span class="k">Sembrada</span>
-            <span class="v">{{ clock(r.p.plantedAt) }}</span>
-          </div>
+            <div class="line">
+              <span class="k">Sembrada</span>
+              <span class="v">{{ clock(r.p.plantedAt) }}</span>
+            </div>
 
-          <div v-if="r.p.waterAt !== null" class="line big" :class="{ due: now >= r.p.waterAt }">
-            <span class="k">Regar</span>
-            <span class="v">{{ clock(r.p.waterAt) }}</span>
-            <span class="rel">{{ relative(r.p.waterAt, now) }}</span>
-          </div>
-          <div v-else class="line unknown">
-            <span class="k">Regar</span>
-            <span class="v">no está en el Excel</span>
-          </div>
+            <div v-if="r.p.waterAt !== null" class="line big" :class="{ due: now >= r.p.waterAt }">
+              <span class="k">{{ r.p.waterings.length > 1 ? `Regar ${r.p.waterIndex + 1}/${r.p.waterings.length}` : 'Regar' }}</span>
+              <span class="v">{{ clock(r.p.waterAt) }}</span>
+              <span class="rel">{{ relative(r.p.waterAt, now) }}</span>
+            </div>
+            <div v-else-if="r.p.waterDone" class="line">
+              <span class="k">Regar</span>
+              <span class="v">Ya no toca, solo falta cosechar</span>
+            </div>
+            <div v-else class="line unknown">
+              <span class="k">Regar</span>
+              <span class="v">no está en el Excel</span>
+            </div>
 
-          <div class="line big" :class="{ due: now >= r.p.readyAt }">
-            <span class="k">Recoger</span>
-            <span class="v">{{ clock(r.p.readyAt) }}</span>
-            <span class="rel">{{ relative(r.p.readyAt, now) }}</span>
-          </div>
+            <div class="line big" :class="{ due: now >= r.p.readyAt }">
+              <span class="k">Recoger</span>
+              <span class="v">{{ clock(r.p.readyAt) }}</span>
+              <span class="rel">{{ relative(r.p.readyAt, now) }}</span>
+            </div>
 
-          <p v-if="r.berry.bonus" class="bonus">
-            <IonIcon :icon="sparklesOutline" />
-            <span>{{ r.berry.bonus }}</span>
-          </p>
+            <p v-if="r.berry.bonus" class="bonus">
+              <IonIcon :icon="sparklesOutline" />
+              <span>{{ r.berry.bonus }}</span>
+            </p>
+          </div>
         </div>
       </div>
 
@@ -548,4 +555,14 @@ function remove(c: Crop) {
 }
 .flower-note p { margin: 0; }
 .flower-note p + p { margin-top: 5px; }
+
+/* Lista de cultivos en columnas cuando hay ancho. */
+.crop-list { display: grid; gap: 10px; }
+.crop-list > .crop { margin-bottom: 0; }
+@media (min-width: 700px), (orientation: landscape) and (max-height: 500px) {
+  .crop-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  .crop-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 </style>

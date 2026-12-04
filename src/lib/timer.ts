@@ -10,19 +10,55 @@ const H = 3600_000;
  */
 export const WATER_AFTER: Record<number, number> = { 16: 4, 20: 8 };
 
+/** Tras la hora de un riego repetido, cuánto tiempo sigue marcado como pendiente. */
+export const WATER_WINDOW = 2 * H;
+
 export interface Plan {
   plantedAt: number;
-  /** null cuando esa baya no está en el Excel. */
+  /**
+   * Riego que toca ahora o el siguiente. null cuando no se conoce
+   * (baya fuera del Excel) o cuando ya no quedan riegos (waterDone).
+   */
   waterAt: number | null;
+  /** Todos los riegos con aviso, en orden. */
+  waterings: number[];
+  /** Posición de waterAt dentro de waterings (para "Riego 2 de 3"). */
+  waterIndex: number;
+  /** Riego repetido: ya pasaron todos y solo falta cosechar. */
+  waterDone: boolean;
+  /** Hay que regar en el momento de sembrar. */
+  waterOnPlant: boolean;
   readyAt: number;
 }
 
-export function plan(berry: Berry, plantedAt: number): Plan {
+export function plan(berry: Berry, plantedAt: number, now = Date.now()): Plan {
+  const readyAt = plantedAt + berry.hours * H;
+
+  if (berry.waterEvery) {
+    const first = berry.waterFirst ?? 0;
+    const waterings: number[] = [];
+    for (let h = first; h < berry.hours; h += berry.waterEvery) {
+      if (h > 0) waterings.push(plantedAt + h * H);
+    }
+    // El primero que aún no se pasa de su ventana es el que toca (o el siguiente).
+    const idx = waterings.findIndex((t) => now < t + WATER_WINDOW);
+    return {
+      plantedAt, readyAt, waterings,
+      waterAt: idx === -1 ? null : waterings[idx],
+      waterIndex: idx,
+      waterDone: idx === -1,
+      waterOnPlant: first === 0,
+    };
+  }
+
   const after = WATER_AFTER[berry.hours];
+  const waterAt = after === undefined ? null : plantedAt + after * H;
   return {
-    plantedAt,
-    waterAt: after === undefined ? null : plantedAt + after * H,
-    readyAt: plantedAt + berry.hours * H,
+    plantedAt, readyAt, waterAt,
+    waterings: waterAt === null ? [] : [waterAt],
+    waterIndex: waterAt === null ? -1 : 0,
+    waterDone: false,
+    waterOnPlant: false,
   };
 }
 

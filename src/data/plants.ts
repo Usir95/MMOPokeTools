@@ -18,8 +18,11 @@ export const FLOWERS: Berry[] = [
     yieldMax: 0,
     yieldKnown: false,
     effect: 'Ajusta en 1 un IV de Shaymin',
-    sowing: 'Se planta la propia Gracídea en una parcela de bayas',
+    sowing: 'Se siembran 3 Gracídeas por parcela. Riégala al sembrar y luego cada 12 h hasta cosechar',
     bonus: 'Puede dar una Hierba de naturaleza aleatoria (≈5 % por parcela, dato de jugadores)',
+    // Guía de Gracídea de pokemmo-resources: regar al sembrar y cada 12 h.
+    waterFirst: 0,
+    waterEvery: 12,
   },
 ];
 
