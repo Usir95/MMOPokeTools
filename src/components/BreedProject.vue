@@ -3,19 +3,20 @@ import { computed, ref } from 'vue';
 import { IonIcon } from '@ionic/vue';
 import {
   checkmarkOutline, chevronDownOutline, trashOutline, createOutline, arrowForwardOutline,
-  addOutline, trophyOutline, openOutline,
+  addOutline, trophyOutline, openOutline, refreshOutline,
 } from 'ionicons/icons';
 import BreedNode from '@/components/BreedNode.vue';
 import { projectCrosses, projectOwned, type Project } from '@/lib/breedingProjects';
 import { money } from '@/lib/breedingCost';
 
-const props = defineProps<{ project: Project; open: boolean }>();
+const props = defineProps<{ project: Project; open: boolean; busy?: boolean }>();
 const emit = defineEmits<{
   toggleOpen: [];
   toggleStep: [step: number];
   rename: [name: string];
   remove: [];
   load: [];
+  recalc: [];
 }>();
 
 const crosses = computed(() => projectCrosses(props.project.root));
@@ -71,6 +72,7 @@ const fmt = (ts: number) => new Date(ts).toLocaleDateString('es-MX', { day: 'num
         </template>
         <template v-else>
           <button class="ghost" type="button" @click="startEdit"><IonIcon :icon="createOutline" /> Renombrar</button>
+          <button v-if="!project.finishedAt" class="ghost" type="button" :disabled="busy" @click="emit('recalc')"><IonIcon :icon="refreshOutline" /> {{ busy ? 'Calculando…' : 'Recalcular' }}</button>
           <button class="ghost" type="button" @click="emit('load')"><IonIcon :icon="openOutline" /> Usar como objetivo</button>
           <button v-if="!confirmDelete" class="ghost danger" type="button" @click="confirmDelete = true"><IonIcon :icon="trashOutline" /> Borrar</button>
           <span v-else class="confirm">

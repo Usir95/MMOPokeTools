@@ -1,5 +1,6 @@
 import type { StatId } from '@/data/breeding';
 import type { TreeNode } from '@/lib/breedingTree';
+import { notifyBadges } from '@/lib/badges';
 
 /** Un plan guardado. El árbol es una copia: no cambia aunque cambien tu caja o los precios. */
 export interface Project {
@@ -18,6 +19,8 @@ export interface Project {
   done: number[];
   /** Objetivo tal como estaba al guardar, para volver a cargarlo. */
   goal: unknown;
+  /** Fecha de importación de la caja con la que se armó (o se revisó) el plan. */
+  boxAt?: number;
 }
 
 const KEY = 'pokeapp.breeding.projects';
@@ -37,6 +40,7 @@ export function loadProjects(): Project[] {
 export function saveProjects(list: Project[]): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(list));
+    notifyBadges();
     return true;
   } catch {
     return false;
@@ -86,6 +90,12 @@ export function reservations(list: Project[]): Map<string, string> {
     walk(p.root);
   }
   return map;
+}
+
+/** Pasos que faltan (cruces sin marcar). */
+export function pendingCrosses(p: Project): TreeNode[] {
+  const done = new Set(p.done);
+  return projectCrosses(p.root).filter((c) => !done.has(c.step!));
 }
 
 /** Copia profunda segura del árbol para guardarlo. */

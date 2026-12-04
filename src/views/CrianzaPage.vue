@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { IonPage, IonContent, IonIcon, IonModal, IonSpinner } from '@ionic/vue';
 import {
   eggOutline, searchOutline, closeOutline, chevronDownOutline, checkmarkOutline, refreshOutline,
@@ -17,8 +17,10 @@ import { readExport, type BoxData } from '@/lib/boxImport';
 import { prepareMatcher, protectedReason, isValuable, DEFAULT_RULES, DITTO_ID, type GuardRules, type Guard } from '@/lib/boxMatch';
 import type { BoxMon } from '@/lib/boxImport';
 import BreedProject from '@/components/BreedProject.vue';
-import { loadProjects, saveProjects, reservations, snapshot, type Project } from '@/lib/breedingProjects';
-import { DEFAULT_PRICES, PRICE_FIELDS, money, type Prices } from '@/lib/breedingCost';
+import { loadProjects, saveProjects, reservations, snapshot, projectCrosses, pendingCrosses, type Project } from '@/lib/breedingProjects';
+import { speciesList, getSpecies, getChain, eggGroupMembers } from '@/lib/dex';
+import { DEFAULT_PRICES, PRICE_FIELDS, money, computeCost, type Prices } from '@/lib/breedingCost';
+import type { PlanResult } from '@/lib/breedingPlan';
 import {
   STATS, NATURES, NATURE_BY_ID, EGG_GROUP_ES, PRESETS, type StatId,
 } from '@/data/breeding';
@@ -129,16 +131,13 @@ const dexState = ref<'idle' | 'loading' | 'error'>('idle');
 const picking = ref<number | null>(null);
 
 const pretty = (v: string) => v.split('-').map((s) => s[0].toUpperCase() + s.slice(1)).join(' ');
-const sprite = (id: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+const sprite = (id: number) => `/sprites/pokemon/${id}.png`;
 
 async function loadDex() {
   if (dex.value.length || dexState.value === 'loading') return;
   dexState.value = 'loading';
   try {
-    const res = await fetch('https://pokeapi.co/api/v2/pokemon-species?limit=649');
-    if (!res.ok) throw new Error('dex');
-    const data = await res.json() as { results: { name: string }[] };
-    dex.value = data.results.map((p, i) => ({ id: i + 1, name: p.name }));
+    dex.value = speciesList();
     dexState.value = 'idle';
   } catch {
     dexState.value = 'error';
@@ -157,6 +156,8 @@ function openPicker() {
 }
 
 interface SpeciesJson {
+  /** Id de la especie (lo agrega la app al leer los datos locales). */
+  id: number;
   names: { name: string; language: { name: string } }[];
   egg_groups: { name: string }[];
   gender_rate: number;
@@ -167,14 +168,11 @@ const idFromUrl = (u: string) => Number(u.split('/').filter(Boolean).pop());
 
 /** Familia evolutiva y especies compatibles (Gen I–V), para buscar en tu caja. */
 async function breedData(s: SpeciesJson): Promise<{ family: number[]; groupIds: number[] }> {
-  const chain = await fetch(s.evolution_chain.url).then((r) => r.json()) as { chain: ChainLink };
+  const chain = await getChain<ChainLink>(s.id, s.evolution_chain.url);
   const family: number[] = [];
   const walk = (l: ChainLink) => { family.push(idFromUrl(l.species.url)); l.evolves_to.forEach(walk); };
-  walk(chain.chain);
-  const groups = await Promise.all(s.egg_groups
-    .filter((g) => g.name !== 'no-eggs')
-    .map((g) => fetch(`https://pokeapi.co/api/v2/egg-group/${g.name}`).then((r) => r.json()) as Promise<{ pokemon_species: { url: string }[] }>));
-  const groupIds = [...new Set(groups.flatMap((g) => g.pokemon_species.map((p) => idFromUrl(p.url))))].filter((id) => id <= 649);
+  walk(chain);
+  const groupIds = await eggGroupMembers(s.egg_groups.map((g) => g.name));
   return { family, groupIds };
 }
 
@@ -185,7 +183,7 @@ async function ensureBreedData() {
   if (!sp || (sp.family && sp.groupIds) || speciesDataState.value === 'loading') return;
   speciesDataState.value = 'loading';
   try {
-    const s = await fetch(`https://pokeapi.co/api/v2/pokemon-species/${sp.id}`).then((r) => r.json()) as SpeciesJson;
+    const s = { ...(await getSpecies<SpeciesJson>(sp.id)), id: sp.id };
     const data = await breedData(s);
     if (goal.value.species?.id === sp.id) goal.value.species = { ...goal.value.species, ...data };
     speciesDataState.value = 'idle';
@@ -197,9 +195,7 @@ async function ensureBreedData() {
 async function pick(entry: DexEntry) {
   picking.value = entry.id;
   try {
-    const res = await fetch(`https://pokeapi.co/api/v2/pokemon-species/${entry.id}`);
-    if (!res.ok) throw new Error('species');
-    const s = await res.json() as SpeciesJson;
+    const s = { ...(await getSpecies<SpeciesJson>(entry.id)), id: entry.id };
     goal.value.species = {
       id: entry.id,
       name: s.names.find((n) => n.language.name === 'es')?.name ?? pretty(entry.name),
@@ -241,6 +237,14 @@ const tab = ref<Tab>((() => {
   } catch { return 'plan'; }
 })());
 watch(tab, (t) => { try { localStorage.setItem(TAB_KEY, t); } catch { /* sin almacenamiento */ } });
+
+/** Otra pantalla (Red) puede mandar un objetivo nuevo: se recarga aunque esta página siga abierta. */
+function onExternalGoal() {
+  goal.value = loadGoal();
+  tab.value = 'plan';
+}
+onMounted(() => window.addEventListener('pokeapp:breeding-goal', onExternalGoal));
+onUnmounted(() => window.removeEventListener('pokeapp:breeding-goal', onExternalGoal));
 const speciesName = computed(() => goal.value.species?.name ?? 'Pokémon');
 const natureName = computed(() => nature.value?.es ?? '');
 const recioList = computed(() => STATS
@@ -302,13 +306,27 @@ const boxSaveWarning = ref(false);
 const importing = ref(false);
 const dragging = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
+/** Resultado de la última importación de esta sesión (para el aviso verde). */
+const importResult = ref<{ total: number; added: number; removed: number; same: number; first: boolean } | null>(null);
 
 async function importFile(file: File | undefined) {
   if (!file) return;
   importing.value = true;
   boxError.value = '';
+  importResult.value = null;
   try {
+    const before = new Set((box.value?.mons ?? []).map((m) => m.key));
+    const first = !box.value;
     box.value = await readExport(file);
+    const after = new Set(box.value.mons.map((m) => m.key));
+    const added = [...after].filter((k) => !before.has(k)).length;
+    importResult.value = {
+      total: after.size,
+      added: first ? 0 : added,
+      removed: first ? 0 : [...before].filter((k) => !after.has(k)).length,
+      same: first ? 0 : after.size - added,
+      first,
+    };
     try {
       localStorage.setItem(BOX_KEY, JSON.stringify(box.value));
       boxSaveWarning.value = false;
@@ -326,6 +344,7 @@ async function importFile(file: File | undefined) {
 const onDrop = (e: DragEvent) => { dragging.value = false; void importFile(e.dataTransfer?.files[0]); };
 function clearBox() {
   box.value = null;
+  importResult.value = null;
   try { localStorage.removeItem(BOX_KEY); } catch { /* sin almacenamiento */ }
 }
 watch(() => goal.value.species?.id, () => { if (box.value) void ensureBreedData(); }, { immediate: true });
@@ -401,6 +420,7 @@ function saveProject() {
     root: snapshot(plan.value.tree.root),
     done: [],
     goal: JSON.parse(JSON.stringify(goal.value)),
+    boxAt: box.value?.importedAt,
   };
   projects.value = [p, ...projects.value];
   openProject.value = p.id;
@@ -432,6 +452,116 @@ function loadProjectGoal(p: Project) {
     goal.value = { ...blank(), ...g };
     tab.value = 'plan';
   }
+}
+
+/* ---- recalcular proyectos con la caja nueva ----------------------------- */
+
+interface Recalc {
+  projectId: string;
+  oldLeft: number;
+  oldCost: number;
+  newCrosses: number;
+  newOwned: number;
+  newCost: number;
+  plan: PlanResult;
+}
+const recalc = ref<Recalc | null>(null);
+const recalcBusy = ref<string | null>(null);
+const recalcError = ref('');
+
+/** Proyectos en curso armados con una caja anterior a la actual. */
+const staleProjects = computed(() => {
+  const at = box.value?.importedAt;
+  if (!at) return [];
+  return projects.value.filter((p) => !p.finishedAt && (p.boxAt ?? 0) < at);
+});
+
+/** Calcula el plan del proyecto con tu caja actual, sin tocar el guardado. */
+async function computeRecalc(p: Project): Promise<Recalc | null> {
+  const g = p.goal as Goal | null;
+  if (!g?.species || !box.value) return null;
+  const sp = { ...g.species };
+  if (!sp.family || !sp.groupIds) {
+    const data = await breedData({ ...(await getSpecies<SpeciesJson>(sp.id)), id: sp.id });
+    sp.family = data.family;
+    sp.groupIds = data.groupIds;
+  }
+  const nat = g.nature ? NATURE_BY_ID.get(g.nature) ?? null : null;
+  const isGendered = (sp.genderRate ?? 4) > 0;
+  const ctx = { species: sp.name, natureName: nat?.es ?? '', genderRate: sp.genderRate ?? 4 };
+  // Sus propios Pokémon apartados vuelven a estar disponibles para él.
+  const others = projects.value.filter((x) => x.id !== p.id);
+  const matcherFor = prepareMatcher(box.value.mons, {
+    familyIds: sp.family,
+    groupIds: sp.groupIds,
+    nature: nat ? NATURES.indexOf(nat) : null,
+    alphaGoal: g.alpha,
+    gendered: isGendered,
+    guard: { ...guard.value, reserved: reservations(others) },
+  });
+  const result = bestPlan(
+    { ivs: g.ivs, nature: !!nat, sex: isGendered && g.gender !== 'any' ? g.gender : null, gendered: isGendered },
+    prices.value, ctx, matcherFor,
+  );
+  // Lo que falta del plan guardado, con los precios de hoy.
+  const crosses = projectCrosses(p.root);
+  const oldPerStep = computeCost({ root: p.root, crosses, leaves: [], owned: [], recios: {}, piedras: 0 }, prices.value, ctx).perStep;
+  const left = pendingCrosses(p);
+  return {
+    projectId: p.id,
+    oldLeft: left.length,
+    oldCost: left.reduce((sum, c) => sum + (oldPerStep.get(c.step!) ?? 0), 0),
+    newCrosses: result.tree.crosses.length,
+    newOwned: result.tree.owned.length,
+    newCost: result.cost.total,
+    plan: result,
+  };
+}
+
+async function startRecalc(p: Project) {
+  recalcError.value = '';
+  if (!box.value) {
+    recalcError.value = 'Primero importa tu caja en Mi caja.';
+    return;
+  }
+  recalcBusy.value = p.id;
+  try {
+    // Deja que se pinte el "Calculando…" antes del trabajo pesado.
+    await new Promise((r) => setTimeout(r, 30));
+    recalc.value = await computeRecalc(p);
+    if (!recalc.value) recalcError.value = 'Este proyecto se guardó sin objetivo completo; no se puede recalcular.';
+  } catch {
+    recalcError.value = 'No se pudo recalcular el proyecto.';
+  } finally {
+    recalcBusy.value = null;
+  }
+}
+
+const recalcProject = computed(() => projects.value.find((p) => p.id === recalc.value?.projectId) ?? null);
+
+function applyRecalc() {
+  const r = recalc.value;
+  if (!r) return;
+  updateProject(r.projectId, (p) => {
+    p.root = snapshot(r.plan.tree.root);
+    p.done = [];
+    p.total = r.plan.cost.total;
+    p.finishedAt = null;
+    p.boxAt = box.value?.importedAt;
+  });
+  recalc.value = null;
+}
+function keepProject() {
+  const r = recalc.value;
+  if (r) updateProject(r.projectId, (p) => { p.boxAt = box.value?.importedAt; });
+  recalc.value = null;
+}
+/** "Revisar" del aviso: abre el primer proyecto pendiente de revisar. */
+function reviewStale() {
+  const p = staleProjects.value[0];
+  if (!p) return;
+  openProject.value = p.id;
+  void startRecalc(p);
 }
 
 /* ---- protegidos (paso 5) ---------------------------------------------- */
@@ -816,8 +946,21 @@ const priceUnused = (k: keyof Prices) => {
                 <span><strong>{{ boxStats.multi }}</strong> con 2–4×31</span>
                 <span><strong>{{ boxStats.ditto }}</strong> Ditto</span>
               </div>
-              <p class="fine">Exportación del {{ fmtDate(box.fileDate ?? box.importedAt) }}</p>
+              <p class="fine">Exportación del {{ fmtDate(box.fileDate ?? box.importedAt) }} · importada {{ fmtDate(box.importedAt) }}</p>
             </template>
+            <div v-if="importResult" class="import-ok" role="status">
+              <IonIcon :icon="checkmarkCircleOutline" />
+              <div>
+                <strong>Caja importada: {{ importResult.total }} Pokémon</strong>
+                <span>{{ importResult.first ? 'Ya puedes usarla en Planificar.' : 'Se actualizó con tu exportación más reciente.' }}</span>
+                <div v-if="!importResult.first" class="import-chips">
+                  <em class="add">+{{ importResult.added }} nuevos</em>
+                  <em class="rem">−{{ importResult.removed }} ya no están</em>
+                  <em>{{ importResult.same }} sin cambios</em>
+                </div>
+              </div>
+              <button type="button" class="ghost icon-only" aria-label="Cerrar aviso" @click="importResult = null"><IonIcon :icon="closeOutline" /></button>
+            </div>
             <p v-if="boxError" class="note bad"><IonIcon :icon="warningOutline" /> {{ boxError }}</p>
             <p v-if="boxSaveWarning" class="note"><IonIcon :icon="warningOutline" /> No cupo en el almacenamiento: habrá que importarla otra vez al reabrir la app.</p>
           </section>
@@ -930,6 +1073,40 @@ const priceUnused = (k: keyof Prices) => {
               <button class="ghost" type="button" @click="tab = 'plan'">Ir a Planificar</button>
             </div>
             <p v-if="projectsSaveFailed" class="note bad"><IonIcon :icon="warningOutline" /> No se pudieron guardar los proyectos en este dispositivo.</p>
+
+            <div v-if="staleProjects.length && !recalc" class="stale">
+              <IonIcon :icon="refreshOutline" />
+              <span>Tu caja cambió. <strong>{{ staleProjects.length === 1 ? '1 proyecto' : `${staleProjects.length} proyectos` }}</strong> se {{ staleProjects.length === 1 ? 'puede' : 'pueden' }} revisar con tus Pokémon nuevos.</span>
+              <button type="button" :disabled="!!recalcBusy" @click="reviewStale">{{ recalcBusy ? 'Calculando…' : 'Revisar' }}</button>
+            </div>
+            <p v-if="recalcError" class="note bad"><IonIcon :icon="warningOutline" /> {{ recalcError }}</p>
+
+            <div v-if="recalc && recalcProject" class="recalc">
+              <strong class="recalc-title">{{ recalcProject.name }}</strong>
+              <small>Progreso actual: {{ recalcProject.done.length }} de {{ recalcProject.done.length + recalc.oldLeft }} cruces hechos</small>
+              <div class="recalc-cmp">
+                <div>
+                  <p>Plan guardado</p>
+                  <b>Faltan {{ recalc.oldLeft }} cruces</b>
+                  <span>{{ money(recalc.oldCost) }} por gastar</span>
+                </div>
+                <div class="new">
+                  <p>Con tu caja nueva</p>
+                  <b>{{ recalc.newCrosses }} cruces</b>
+                  <span>{{ money(recalc.newCost) }} · usa {{ recalc.newOwned }} tuyos</span>
+                </div>
+              </div>
+              <p v-if="recalc.newCost < recalc.oldCost || recalc.newCrosses < recalc.oldLeft" class="recalc-save">
+                Ahorras {{ Math.max(0, recalc.oldLeft - recalc.newCrosses) }} cruces y {{ money(Math.max(0, recalc.oldCost - recalc.newCost)) }}
+              </p>
+              <p v-else class="recalc-same">Tu plan guardado ya es igual o mejor. Puedes dejarlo como está.</p>
+              <div class="recalc-actions">
+                <button type="button" class="keep" @click="keepProject">Dejar como está</button>
+                <button type="button" class="use" @click="applyRecalc">Usar plan nuevo</button>
+              </div>
+              <small class="recalc-note">El plan nuevo empieza sin pasos marcados: lo que ya criaste está en tu caja y él lo aprovecha.</small>
+            </div>
+
             <div class="proj-list">
               <BreedProject
                 v-for="p in projects" :key="p.id" :project="p" :open="openProject === p.id"
@@ -938,6 +1115,8 @@ const priceUnused = (k: keyof Prices) => {
                 @rename="(name) => renameProject(p.id, name)"
                 @remove="removeProject(p.id)"
                 @load="loadProjectGoal(p)"
+                :busy="recalcBusy === p.id"
+                @recalc="startRecalc(p)"
               />
             </div>
           </section>
@@ -1299,6 +1478,7 @@ html.pk-light .cost-big strong, html.pk-light .step-cost, html.pk-light .shop-to
 .tabs button.on { color: #2a0a1c; background: linear-gradient(135deg, #ffb3d9, #f27fb8); }
 .tabs button.on em { color: #2a0a1c; background: rgba(255,255,255,.45); }
 @media (max-width: 420px) { .tabs button { font-size: 12px; gap: 4px; } .tabs button ion-icon { display: none; } }
+@media (orientation: landscape) and (max-height: 500px) { .tabs { margin-bottom: 8px; padding: 3px; } .tabs button { min-height: 32px; } }
 .panel + .panel { margin-top: 14px; }
 .panel-head { flex-wrap: wrap; }
 .head-count { margin-left: auto; color: var(--pk-faint); font-size: 11.5px; }
@@ -1473,4 +1653,39 @@ html.pk-light .count,
 html.pk-light .kicker,
 html.pk-light .panel-head small,
 html.pk-light .picker header small { color: #c2337b; }
+
+/* Aviso de caja importada */
+.import-ok { display: flex; align-items: flex-start; gap: 11px; margin-top: 12px; padding: 12px; border: 1px solid color-mix(in srgb, #43d68a 45%, var(--pk-line)); border-radius: 14px; background: color-mix(in srgb, #43d68a 10%, var(--pk-surface)); }
+.import-ok > ion-icon { flex: none; font-size: 22px; color: #43d68a; }
+.import-ok > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.import-ok strong { font-size: 14px; }
+.import-ok span { color: var(--pk-dim); font-size: 12px; }
+.import-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.import-chips em { padding: 3px 9px; border-radius: 99px; color: var(--pk-dim); background: var(--pk-surface-3); font-size: 11px; font-style: normal; font-weight: 800; }
+.import-chips em.add { color: #1f7a4a; background: color-mix(in srgb, #43d68a 22%, transparent); }
+.import-chips em.rem { color: var(--pk-danger); background: color-mix(in srgb, var(--pk-danger) 16%, transparent); }
+html:not(.pk-light) .import-chips em.add { color: #82edb3; }
+
+/* Recalcular proyectos */
+.stale { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 11px 12px; border: 1px solid color-mix(in srgb, #9c7cff 45%, var(--pk-line)); border-radius: 14px; background: color-mix(in srgb, #9c7cff 10%, var(--pk-surface)); font-size: 13px; }
+.stale > ion-icon { flex: none; font-size: 20px; color: #b9a8ff; }
+.stale span { flex: 1; }
+.stale button { flex: none; padding: 8px 13px; border: 0; border-radius: 10px; color: #120a2a; background: #9c7cff; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.recalc { display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px; padding: 14px; border: 1px solid color-mix(in srgb, #43d68a 40%, var(--pk-line)); border-radius: 16px; background: var(--pk-surface); }
+.recalc-title { font-size: 16px; }
+.recalc > small { color: var(--pk-dim); font-size: 12px; }
+.recalc-cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 6px; }
+.recalc-cmp > div { padding: 10px; border: 1px solid var(--pk-line); border-radius: 12px; background: var(--pk-surface-2, var(--pk-surface)); }
+.recalc-cmp > div.new { border-color: color-mix(in srgb, #43d68a 50%, var(--pk-line)); background: color-mix(in srgb, #43d68a 9%, var(--pk-surface)); }
+.recalc-cmp p { margin: 0; color: var(--pk-faint); font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.recalc-cmp b { display: block; margin: 3px 0 1px; font-family: 'Fredoka', sans-serif; font-size: 18px; font-weight: 600; }
+.recalc-cmp span { color: var(--pk-dim); font-size: 12px; }
+.recalc-save { margin: 2px 0 8px; color: #2fae6a; font-size: 13px; font-weight: 800; }
+html:not(.pk-light) .recalc-save { color: #82edb3; }
+.recalc-same { margin: 2px 0 8px; color: var(--pk-dim); font-size: 12.5px; }
+.recalc-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.recalc-actions button { min-height: 42px; border-radius: 12px; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.recalc-actions .keep { color: var(--pk-text); border: 1px solid var(--pk-line); background: transparent; }
+.recalc-actions .use { color: #0b1422; border: 0; background: linear-gradient(145deg, #78e7ab, #36bd7a); }
+.recalc-note { margin-top: 6px; color: var(--pk-faint) !important; font-size: 11.5px !important; }
 </style>
