@@ -8,3 +8,4 @@ Thumbs.db
 release/
 *.jks
 keystore.properties
+/.claude/
